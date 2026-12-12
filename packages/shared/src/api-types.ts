@@ -1,4 +1,4 @@
-import type { QuoteStatus, Role } from './vocabulary.js';
+import type { QuoteStatus, Role } from "./vocabulary.js";
 
 /**
  * Response shapes of the API. `D` is how a timestamp travels: `Date` inside the API,
@@ -24,7 +24,7 @@ export type QuoteRequestView<D = string> = {
   region: string;
   category: string;
   description: string;
-  source: 'staff' | 'integration';
+  source: "staff" | "integration";
   createdAt: D;
   quoteId: string | null;
 };

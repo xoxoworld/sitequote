@@ -16,8 +16,8 @@ function quantityMilli(quantity: string): bigint {
       `Quantity "${quantity}" must be a number with at most 9 digits and 3 decimals`,
     );
   }
-  const [, whole, fraction = ''] = match;
-  return BigInt(whole!) * 1000n + BigInt(fraction.padEnd(3, '0'));
+  const [, whole, fraction = ""] = match;
+  return BigInt(whole!) * 1000n + BigInt(fraction.padEnd(3, "0"));
 }
 
 function price(unitPrice: number): bigint {
