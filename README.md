@@ -38,3 +38,30 @@ npm run dev:web       # http://localhost:3000
 - **감사 기록:** 초대 · 초대 취소 · 역할 변경.
 - **직접 해 보기:** `npm run dev:api` 후 http://localhost:4000/docs 에서 가입 → Authorize에 access 토큰 입력 → 초대 → 초대 수락.
 - 초대 메일 발송은 4단계(아웃박스 · 큐)에서 붙입니다. 지금은 초대 응답의 토큰을 직접 전달합니다.
+
+## 견적 (3단계)
+
+| 경로 | 누가 | 하는 일 |
+| --- | --- | --- |
+| `POST /quote-requests` · `GET` · `GET /:id` | 직원 | 고객 문의 등록 · 목록(최신순, `cursor`로 다음 쪽) · 상세. 전화번호는 숫자만 저장 |
+| `POST /quote-requests/:id/quote` | 직원 | 문의로 견적 생성. 번호 `Q-2027-0012`(회사 · 연도별, 서울 기준 연도), 1판이 작성자의 초안으로 열림. 문의당 견적 하나 |
+| `GET /quotes` · `GET /quotes/:id` | 직원 | 견적 목록(현재 판의 상태 · 합계 포함) · 상세(모든 판) |
+| `GET /quotes/:id/versions/:no` | 직원 | 판 하나: 항목 · 금액 · 상태 이력 |
+| `PUT /quotes/:id/versions/:no/content` | 작성자 | 초안의 항목 전체와 유효기한 저장. 금액은 서버가 계산 |
+| `POST /quotes/:id/versions/:no/submit` | 작성자 | 내부 승인 요청(항목이 하나 이상 있어야 함) |
+| `POST /quotes/:id/versions/:no/approve` | 대표 · 매니저 | 승인 → 발송 준비 |
+| `POST /quotes/:id/versions/:no/reject` | 대표 · 매니저 | 반려(사유 필수) → 다시 초안 |
+| `POST /quotes/:id/versions` | 직원 | 승인된 판에서 새 판 시작. 항목을 복사하고 이전 판은 대체됨 |
+
+```
+draft ──submit──▶ in_review ──approve──▶ ready_to_send ──(새 판)──▶ superseded
+  ▲                   │
+  └──────reject───────┘
+```
+
+발송 · 고객 승인(sent, accepted, changes_requested, declined, expired, withdrawn)은 4단계에서 같은 전이표에 더합니다.
+
+- **금액:** 원 단위 정수. 수량은 소수 셋째 자리까지, 항목 금액은 반올림, 부가세는 공급가의 10% 내림. 항목은 200개, 합계는 1조 원까지.
+- **승인:** 작성자는 자기 판을 승인 · 반려할 수 없습니다. 승인할 사람이 대표 한 명뿐인 회사만 대표가 자기 판을 승인할 수 있고, 이력에 `selfApproved`로 남습니다.
+- **동시 처리:** 상태 변경은 "지금 상태가 X일 때만" 바꾸는 한 번의 조건부 갱신이라, 두 사람이 동시에 승인하면 한 명만 성공하고 다른 한 명은 409 `Already handled`를 받습니다. 견적마다 살아 있는 판(draft · in_review · ready_to_send · sent)은 DB의 부분 유일 인덱스로 하나만 허용합니다.
+- **직접 해 보기:** http://localhost:4000/docs 에서 문의 등록 → 견적 생성 → 항목 저장 → (견적 담당) 승인 요청 → (매니저) 승인 → 새 판.

@@ -59,6 +59,15 @@ export class QuotesController {
     return this.quotes.saveContent(actor, id, no, body);
   }
 
+  /** Starts the next version from the approved one (any staff member); it is superseded. */
+  @Post('quotes/:id/versions')
+  newVersion(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.quotes.newVersion(actor, id);
+  }
+
   /** Author only: sends the draft for internal approval. */
   @Post('quotes/:id/versions/:no/submit')
   submit(

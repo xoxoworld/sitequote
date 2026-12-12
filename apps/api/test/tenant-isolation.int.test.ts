@@ -126,6 +126,10 @@ describe('tenant isolation', () => {
           .set(asA()),
     ],
     [
+      'POST /quotes/:id/versions',
+      () => request(server).post(`/v1/quotes/${bQuoteId}/versions`).set(asA()),
+    ],
+    [
       'POST /quotes/:id/versions/1/submit',
       () =>
         request(server)

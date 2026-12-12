@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { QuoteStatus } from '../generated/prisma/enums.js';
 import { isUniqueViolation } from '../auth/auth.service.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
@@ -19,6 +20,7 @@ import {
 import { checkActor, type QuoteAction, TRANSITIONS } from './quote-state.js';
 import {
   historyView,
+  isoDate,
   itemView,
   LIVE_STATUSES,
   versionSummary,
@@ -224,7 +226,6 @@ export class QuotesService {
     action: Exclude<QuoteAction, 'supersede'>,
     reason?: string,
   ) {
-    const { from, to } = TRANSITIONS[action];
     const db = this.tenantDb.for(actor.tenantId);
     return db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
@@ -250,38 +251,131 @@ export class QuotesService {
             'Add at least one item before submitting',
           );
       }
-      const { count } = await tx.quoteVersion.updateMany({
-        where: { id: version.id, status: from },
-        data: { status: to },
-      });
-      if (count === 0) {
-        const current = await tx.quoteVersion.findFirst({
-          where: { id: version.id },
-          select: { status: true },
-        });
-        throw new ConflictException({
-          statusCode: 409,
-          error: 'Conflict',
-          message: 'Already handled',
-          status: current?.status ?? version.status,
-        });
-      }
-      await tx.quoteTransition.create({
-        data: {
-          tenantId: actor.tenantId,
-          versionId: version.id,
-          actorId: actor.id,
-          action,
-          fromStatus: from,
-          toStatus: to,
-          reason: reason ?? null,
-          selfApproved: check.selfApproved,
-        },
+      await this.move(tx, actor, version, action, {
+        reason,
+        selfApproved: check.selfApproved,
       });
       const updated = await tx.quoteVersion.findFirstOrThrow({
         where: { id: version.id },
       });
       return versionSummary(updated);
+    });
+  }
+
+  /**
+   * Starts the next version from the approved one: copies its items, supersedes it through the
+   * transition table, and opens the copy as the caller's draft. Only while the live version is
+   * ready_to_send; the partial unique index quote_versions_one_live backs the rule.
+   */
+  async newVersion(actor: Principal, quoteId: string) {
+    const db = this.tenantDb.for(actor.tenantId);
+    let versionNo: number;
+    try {
+      versionNo = await db.$transaction(async (tx) => {
+        const quote = await tx.quote.findUnique({
+          where: { id: quoteId },
+          select: { id: true },
+        });
+        if (!quote) throw new NotFoundException();
+        const live = await tx.quoteVersion.findFirst({
+          where: { quoteId, status: { in: LIVE_STATUSES } },
+          include: { items: { orderBy: { position: 'asc' } } },
+        });
+        if (live?.status !== 'ready_to_send') {
+          throw new ConflictException("A new version can't be started now");
+        }
+        await this.move(tx, actor, live, 'supersede', { selfApproved: false });
+        const last = await tx.quoteVersion.aggregate({
+          where: { quoteId },
+          _max: { versionNo: true },
+        });
+        const nextNo = (last._max.versionNo ?? 0) + 1;
+        const items = live.items.map((i) => ({
+          quantity: i.quantity.toString(),
+          unitPrice: Number(i.unitPrice),
+        }));
+        const totals = computeTotals(items);
+        const today = seoulDate(new Date());
+        const validUntil =
+          isoDate(live.validUntil) < today
+            ? addDays(today, DEFAULT_VALID_DAYS)
+            : isoDate(live.validUntil);
+        const created = await tx.quoteVersion.create({
+          data: {
+            tenantId: actor.tenantId,
+            quoteId,
+            versionNo: nextNo,
+            authorId: actor.id,
+            validUntil: new Date(`${validUntil}T00:00:00Z`),
+            subtotal: totals.subtotal,
+            vat: totals.vat,
+            total: totals.total,
+          },
+        });
+        await tx.quoteItem.createMany({
+          data: live.items.map((i, n) => ({
+            tenantId: actor.tenantId,
+            versionId: created.id,
+            position: i.position,
+            name: i.name,
+            spec: i.spec,
+            unit: i.unit,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+            amount: totals.lines[n]!,
+            note: i.note,
+          })),
+        });
+        return nextNo;
+      });
+    } catch (err) {
+      // Another request opened a live version first.
+      if (isUniqueViolation(err))
+        throw new ConflictException('Already handled');
+      throw err;
+    }
+    return this.readVersion(db, quoteId, versionNo);
+  }
+
+  /**
+   * One row of the transition table: the status check is the update's own condition, so of two
+   * racing requests exactly one changes the row and writes the history entry.
+   */
+  private async move(
+    tx: TenantTx,
+    actor: Principal,
+    version: { id: string; status: QuoteStatus },
+    action: QuoteAction,
+    extra: { reason?: string; selfApproved: boolean },
+  ) {
+    const { from, to } = TRANSITIONS[action];
+    const { count } = await tx.quoteVersion.updateMany({
+      where: { id: version.id, status: from },
+      data: { status: to },
+    });
+    if (count === 0) {
+      const current = await tx.quoteVersion.findFirst({
+        where: { id: version.id },
+        select: { status: true },
+      });
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message: 'Already handled',
+        status: current?.status ?? version.status,
+      });
+    }
+    await tx.quoteTransition.create({
+      data: {
+        tenantId: actor.tenantId,
+        versionId: version.id,
+        actorId: actor.id,
+        action,
+        fromStatus: from,
+        toStatus: to,
+        reason: extra.reason ?? null,
+        selfApproved: extra.selfApproved,
+      },
     });
   }
 
