@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import type { Role } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- query args differ per operation; checked at runtime here */
@@ -20,19 +22,28 @@ const WHERE_OPERATIONS = new Set([
   'deleteMany',
   'upsert',
 ]);
-const CREATE_OPERATIONS = new Set(['create', 'createMany', 'createManyAndReturn']);
+const CREATE_OPERATIONS = new Set([
+  'create',
+  'createMany',
+  'createManyAndReturn',
+]);
 
 function withTenant(data: Args | undefined, tenantId: string): Args {
   checkNoTenantRelation(data);
   if (data?.tenantId !== undefined && data.tenantId !== tenantId) {
-    throw new Error(`Refusing to write a row for another tenant (${String(data.tenantId)})`);
+    throw new Error(
+      `Refusing to write a row for another tenant (${String(data.tenantId)})`,
+    );
   }
   return { ...data, tenantId };
 }
 
 /** A nested `tenant: { connect }` would set tenant_id past the scalar check. */
 function checkNoTenantRelation(data: Args | undefined): void {
-  if (data && 'tenant' in data) throw new Error('Refusing to write the tenant relation; the scope sets tenantId');
+  if (data && 'tenant' in data)
+    throw new Error(
+      'Refusing to write the tenant relation; the scope sets tenantId',
+    );
 }
 
 function checkNoTenantChange(data: Args | undefined, tenantId: string): void {
@@ -43,7 +54,11 @@ function checkNoTenantChange(data: Args | undefined, tenantId: string): void {
 }
 
 /** Adds the tenant to one operation's arguments. */
-function scopeArgs(operation: string, args: Args | undefined, tenantId: string): Args {
+function scopeArgs(
+  operation: string,
+  args: Args | undefined,
+  tenantId: string,
+): Args {
   const scoped: Args = { ...args };
   if (WHERE_OPERATIONS.has(operation)) {
     // Spread first, so a caller-supplied tenantId cannot override the scope.
@@ -58,10 +73,46 @@ function scopeArgs(operation: string, args: Args | undefined, tenantId: string):
     scoped.create = withTenant(scoped.create, tenantId);
     checkNoTenantChange(scoped.update, tenantId);
   }
-  if (operation === 'update' || operation === 'updateMany' || operation === 'updateManyAndReturn') {
+  if (
+    operation === 'update' ||
+    operation === 'updateMany' ||
+    operation === 'updateManyAndReturn'
+  ) {
     checkNoTenantChange(scoped.data, tenantId);
   }
   return scoped;
+}
+
+/** Company-owned models. Each stage adds its models here and nowhere else. */
+const SCOPED_MODELS = [
+  'user',
+  'invitation',
+  'auditLog',
+  'quoteRequest',
+  'quote',
+  'quoteVersion',
+  'quoteItem',
+  'quoteTransition',
+] as const;
+type ScopedModel = (typeof SCOPED_MODELS)[number];
+
+type Extended = ReturnType<TenantDb['extend']>;
+type ExtendedTx = Parameters<Parameters<Extended['$transaction']>[0]>[0];
+
+/** Inside a tenant transaction: the scoped models only. */
+export type TenantTx = Pick<ExtendedTx, ScopedModel>;
+/** The scoped models and a transaction; no raw SQL, no unscoped tables. */
+export type TenantClient = Pick<Extended, ScopedModel> & {
+  $transaction<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+};
+
+function pickModels<T extends Record<ScopedModel, unknown>>(
+  client: T,
+): Pick<T, ScopedModel> {
+  return Object.fromEntries(SCOPED_MODELS.map((m) => [m, client[m]])) as Pick<
+    T,
+    ScopedModel
+  >;
 }
 
 /**
@@ -71,19 +122,78 @@ function scopeArgs(operation: string, args: Args | undefined, tenantId: string):
  */
 @Injectable()
 export class TenantDb {
+  /** The raw transaction behind each narrowed one, for the few named raw queries below. */
+  private readonly rawTx = new WeakMap<object, ExtendedTx>();
+
   constructor(private readonly prisma: PrismaService) {}
 
-  for(tenantId: string) {
+  for(tenantId: string): TenantClient {
+    const client = this.extend(tenantId);
+    return {
+      ...pickModels(client),
+      $transaction: (fn) =>
+        client.$transaction((tx) => {
+          const narrowed = pickModels(tx);
+          this.rawTx.set(narrowed, tx);
+          return fn(narrowed);
+        }),
+    };
+  }
+
+  /** Locks these users' rows (in id order, so two lockers cannot deadlock) and returns their roles. */
+  lockUsers(
+    tx: TenantTx,
+    tenantId: string,
+    ids: string[],
+  ): Promise<{ id: string; role: Role }[]> {
+    const raw = this.rawTx.get(tx);
+    if (!raw) throw new Error('lockUsers needs a transaction from TenantDb');
+    return raw.$queryRaw<{ id: string; role: Role }[]>`
+      SELECT id, role FROM users
+      WHERE tenant_id = ${tenantId}::uuid AND id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+      ORDER BY id FOR UPDATE`;
+  }
+
+  /**
+   * The next quote number in this company's year: one upsert that both creates the counter
+   * and increments it, so concurrent quotes queue on the counter row and never share a number.
+   */
+  async nextQuoteSequence(
+    tx: TenantTx,
+    tenantId: string,
+    year: number,
+  ): Promise<number> {
+    const raw = this.rawTx.get(tx);
+    if (!raw)
+      throw new Error('nextQuoteSequence needs a transaction from TenantDb');
+    const [row] = await raw.$queryRaw<{ last: number }[]>`
+      INSERT INTO quote_number_counters (tenant_id, year, last)
+      VALUES (${tenantId}::uuid, ${year}, 1)
+      ON CONFLICT (tenant_id, year) DO UPDATE SET last = quote_number_counters.last + 1
+      RETURNING last`;
+    return row!.last;
+  }
+
+  private extend(tenantId: string) {
     const scope = {
-      $allOperations({ operation, args, query }: { operation: string; args: any; query: (args: any) => Promise<any> }) {
+      $allOperations({
+        operation,
+        args,
+        query,
+      }: {
+        operation: string;
+        args: any;
+        query: (args: any) => Promise<any>;
+      }) {
         return query(scopeArgs(operation, args, tenantId));
       },
     };
     return this.prisma.$extends({
       name: 'tenant-scope',
-      query: { user: scope, invitation: scope, auditLog: scope },
+      query: Object.fromEntries(SCOPED_MODELS.map((m) => [m, scope])) as Record<
+        ScopedModel,
+        typeof scope
+      >,
     });
   }
 }
-
-export type TenantClient = ReturnType<TenantDb['for']>;

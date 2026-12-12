@@ -7,5 +7,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
  * its sweep restarts on the next hit.
  */
 export function resetThrottle(app: INestApplication): void {
-  app.get<{ onApplicationShutdown(): void }>(ThrottlerStorage).onApplicationShutdown();
+  app
+    .get<{ onApplicationShutdown(): void }>(ThrottlerStorage)
+    .onApplicationShutdown();
 }

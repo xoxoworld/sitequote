@@ -10,7 +10,12 @@ let counter = 0;
 /** Signs up a new company and returns its owner's tokens and email. */
 export async function signUp(
   server: App,
-  overrides: Partial<{ companyName: string; name: string; email: string; password: string }> = {},
+  overrides: Partial<{
+    companyName: string;
+    name: string;
+    email: string;
+    password: string;
+  }> = {},
 ): Promise<Tokens & { email: string }> {
   counter += 1;
   const body = {
@@ -20,12 +25,22 @@ export async function signUp(
     password: PASSWORD,
     ...overrides,
   };
-  const res = await request(server).post('/v1/auth/sign-up').send(body).expect(201);
+  const res = await request(server)
+    .post('/v1/auth/sign-up')
+    .send(body)
+    .expect(201);
   return { ...(res.body as Tokens), email: body.email };
 }
 
-export async function signIn(server: App, email: string, password = PASSWORD): Promise<Tokens> {
-  const res = await request(server).post('/v1/auth/token').send({ email, password }).expect(200);
+export async function signIn(
+  server: App,
+  email: string,
+  password = PASSWORD,
+): Promise<Tokens> {
+  const res = await request(server)
+    .post('/v1/auth/token')
+    .send({ email, password })
+    .expect(200);
   return res.body as Tokens;
 }
 

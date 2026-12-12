@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
+import {
+  ThrottlerGuard,
+  ThrottlerModule,
+  minutes,
+  normalizeIp,
+} from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { accountEmail } from './auth/account-email.js';
@@ -13,6 +18,8 @@ import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
 import { MeModule } from './me/me.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
+import { QuotesModule } from './quotes/quotes.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 
@@ -59,6 +66,8 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     MeModule,
     InvitationsModule,
     MembersModule,
+    QuoteRequestsModule,
+    QuotesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

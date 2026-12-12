@@ -1,4 +1,10 @@
-import { Body, Controller, HttpCode, NotFoundException, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  NotFoundException,
+  Post,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Public, TokenService } from '@nestjs/authentication';
 import { SkipThrottle, Throttle, hours, minutes } from '@nestjs/throttler';
@@ -20,11 +26,15 @@ export class AuthController {
   @Throttle({ default: { limit: 10, ttl: hours(1) } })
   @Post('sign-up')
   signUp(@Body() body: SignUpDto) {
-    if (!this.config.get('SIGNUP_ENABLED', { infer: true })) throw new NotFoundException();
+    if (!this.config.get('SIGNUP_ENABLED', { infer: true }))
+      throw new NotFoundException();
     return this.auth.signUp(body);
   }
 
-  @Throttle({ default: { limit: 30, ttl: minutes(15) }, account: { limit: 5, ttl: minutes(15) } })
+  @Throttle({
+    default: { limit: 30, ttl: minutes(15) },
+    account: { limit: 5, ttl: minutes(15) },
+  })
   @Post('token')
   @HttpCode(200)
   token(@Body() body: SignInDto) {

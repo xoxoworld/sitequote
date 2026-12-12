@@ -3,7 +3,8 @@ import type { InputJsonValue } from '@prisma/client/runtime/client';
 import type { Principal } from '../auth/principal.js';
 import type { TenantClient } from '../tenancy/tenant-db.js';
 
-export type AuditAction = 'invitation.created' | 'invitation.cancelled' | 'member.role_changed';
+export type AuditAction =
+  'invitation.created' | 'invitation.cancelled' | 'member.role_changed';
 
 /** Admin actions (spec §6). Takes the caller's client so the entry joins its transaction. */
 @Injectable()

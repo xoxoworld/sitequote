@@ -15,6 +15,12 @@ export class MeController {
       select: { id: true, name: true },
     });
     if (!company) throw new NotFoundException();
-    return { id: user.id, email: user.email, name: user.name, role: user.role, company };
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      company,
+    };
   }
 }

@@ -15,9 +15,15 @@ model Tenant {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  users       User[]
-  invitations Invitation[]
-  auditLogs   AuditLog[]
+  users               User[]
+  invitations         Invitation[]
+  auditLogs           AuditLog[]
+  quoteRequests       QuoteRequest[]
+  quoteNumberCounters QuoteNumberCounter[]
+  quotes              Quote[]
+  quoteVersions       QuoteVersion[]
+  quoteItems          QuoteItem[]
+  quoteTransitions    QuoteTransition[]
 
   @@map("tenants")
 }
@@ -40,9 +46,13 @@ model User {
   role         Role
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  invitations Invitation[]
-  auditLogs   AuditLog[]
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  invitations      Invitation[]
+  auditLogs        AuditLog[]
+  quoteRequests    QuoteRequest[]
+  quotes           Quote[]
+  quoteVersions    QuoteVersion[]
+  quoteTransitions QuoteTransition[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -102,4 +112,158 @@ model RefreshToken {
   @@index([userId])
   @@index([familyExpiresAt])
   @@map("refresh_tokens")
+}
+
+enum QuoteRequestSource {
+  staff
+  /// From a partner site through the integration API (stage 7).
+  integration
+
+  @@map("quote_request_source")
+}
+
+/// A customer's request for a quote. Fields match jayeon's inquiry form.
+model QuoteRequest {
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  customerName  String             @map("customer_name")
+  /// Digits only, e.g. 01012345678.
+  customerPhone String             @map("customer_phone")
+  /// Normalized; optional.
+  customerEmail String?            @map("customer_email")
+  region        String
+  category      String
+  description   String
+  source        QuoteRequestSource @default(staff)
+  createdById   String?            @map("created_by_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy User?  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  quote     Quote?
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("quote_requests")
+}
+
+/// Last quote number handed out per company and (Seoul) year.
+model QuoteNumberCounter {
+  tenantId String @map("tenant_id") @db.Uuid
+  year     Int
+  last     Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([tenantId, year])
+  @@map("quote_number_counters")
+}
+
+enum QuoteStatus {
+  draft
+  in_review
+  ready_to_send
+  sent
+  accepted
+  changes_requested
+  declined
+  expired
+  withdrawn
+  superseded
+
+  @@map("quote_status")
+}
+
+/// One per request. Its versions carry the content.
+model Quote {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  requestId   String   @map("request_id") @db.Uuid
+  /// Q-2027-0012: per company, per year.
+  number      String
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  request   QuoteRequest   @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy User           @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  versions  QuoteVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, requestId])
+  @@unique([tenantId, number])
+  @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("quotes")
+}
+
+model QuoteVersion {
+  id         String      @id @default(uuid()) @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  quoteId    String      @map("quote_id") @db.Uuid
+  versionNo  Int         @map("version_no")
+  status     QuoteStatus @default(draft)
+  authorId   String      @map("author_id") @db.Uuid
+  validUntil DateTime    @map("valid_until") @db.Date
+  /// Integer won, computed by the server.
+  subtotal   BigInt      @default(0)
+  vat        BigInt      @default(0)
+  total      BigInt      @default(0)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  quote       Quote             @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  author      User              @relation(fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items       QuoteItem[]
+  transitions QuoteTransition[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, quoteId, versionNo])
+  @@map("quote_versions")
+}
+
+model QuoteItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  versionId String  @map("version_id") @db.Uuid
+  position  Int
+  /// 공종명
+  name      String
+  /// 규격
+  spec      String?
+  unit      String
+  quantity  Decimal @db.Decimal(12, 3)
+  unitPrice BigInt  @map("unit_price")
+  amount    BigInt
+  note      String?
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, versionId, position])
+  @@map("quote_items")
+}
+
+/// Every status change of a version, oldest first.
+model QuoteTransition {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  versionId    String      @map("version_id") @db.Uuid
+  /// Null when the customer acted (stage 4).
+  actorId      String?     @map("actor_id") @db.Uuid
+  action       String
+  fromStatus   QuoteStatus @map("from_status")
+  toStatus     QuoteStatus @map("to_status")
+  reason       String?
+  selfApproved Boolean     @default(false) @map("self_approved")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor   User?        @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, versionId, createdAt])
+  @@map("quote_transitions")
 }

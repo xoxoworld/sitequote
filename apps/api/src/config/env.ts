@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z
     .string({ error: 'is required' })
@@ -9,7 +11,9 @@ const envSchema = z.object({
   REDIS_URL: z
     .string({ error: 'is required' })
     .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL'),
-  JWT_SECRET: z.string({ error: 'is required' }).min(32, 'must be at least 32 characters'),
+  JWT_SECRET: z
+    .string({ error: 'is required' })
+    .min(32, 'must be at least 32 characters'),
   // Company sign-up is off unless turned on: production companies come from seeds and invites.
   SIGNUP_ENABLED: z
     .enum(['true', 'false'], { error: 'must be true or false' })
@@ -17,7 +21,12 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   // Proxies in front of the API (Render: 1). Rate limits key on the client IP they forward;
   // 0 ignores X-Forwarded-For, so clients cannot spoof it.
-  TRUST_PROXY_HOPS: z.coerce.number({ error: 'must be a whole number' }).int().min(0).max(5).default(0),
+  TRUST_PROXY_HOPS: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int()
+    .min(0)
+    .max(5)
+    .default(0),
 });
 
 export type Env = z.output<typeof envSchema>;
@@ -29,6 +38,8 @@ export type Env = z.output<typeof envSchema>;
 export function parseEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
   if (result.success) return result.data;
-  const problems = result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  const problems = result.error.issues.map(
+    (i) => `${i.path.join('.')}: ${i.message}`,
+  );
   throw new Error(`Invalid environment:\n- ${problems.join('\n- ')}`);
 }
