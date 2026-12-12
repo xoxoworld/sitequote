@@ -1,0 +1,27 @@
+.form {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-s);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.actions p {
+  margin: 0;
+}

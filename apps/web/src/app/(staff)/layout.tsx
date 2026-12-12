@@ -1,0 +1,49 @@
+import { ROLE_LABELS } from "@sitequote/shared";
+import { Suspense } from "react";
+import { NavLinks, NavList } from "@/components/NavLinks";
+import headerStyles from "@/components/StaffHeader.module.css";
+import { getMe } from "@/lib/me";
+import { signOut } from "../login/actions";
+import styles from "./staff.module.css";
+
+export default function StaffLayout({ children }: LayoutProps<"/">) {
+  return (
+    <>
+      <header className={headerStyles.bar}>
+        <div className={headerStyles.inner}>
+          <Suspense fallback={<span className={headerStyles.company}>sitequote</span>}>
+            <Company />
+          </Suspense>
+          <Suspense fallback={<NavList pathname={null} />}>
+            <NavLinks />
+          </Suspense>
+          <Suspense fallback={null}>
+            <User />
+          </Suspense>
+        </div>
+      </header>
+      <main className={styles.main}>{children}</main>
+    </>
+  );
+}
+
+async function Company() {
+  const me = await getMe();
+  return <span className={headerStyles.company}>{me.company.name}</span>;
+}
+
+async function User() {
+  const me = await getMe();
+  return (
+    <div className={headerStyles.user}>
+      <span>
+        {me.name} <span className="muted">{ROLE_LABELS[me.role]}</span>
+      </span>
+      <form action={signOut}>
+        <button type="submit" className={`button-quiet ${headerStyles.signOut}`}>
+          로그아웃
+        </button>
+      </form>
+    </div>
+  );
+}
