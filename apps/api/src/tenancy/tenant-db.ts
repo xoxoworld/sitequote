@@ -123,7 +123,11 @@ function pickModels<T extends Record<ScopedModel, unknown>>(
 @Injectable()
 export class TenantDb {
   /** The raw transaction behind each narrowed one, for the few named raw queries below. */
-  private readonly rawTx = new WeakMap<object, ExtendedTx>();
+  /** Each narrowed transaction maps to its raw one and the tenant it is scoped to. */
+  private readonly rawTx = new WeakMap<
+    object,
+    { raw: ExtendedTx; tenantId: string }
+  >();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -134,7 +138,7 @@ export class TenantDb {
       $transaction: (fn) =>
         client.$transaction((tx) => {
           const narrowed = pickModels(tx);
-          this.rawTx.set(narrowed, tx);
+          this.rawTx.set(narrowed, { raw: tx, tenantId });
           return fn(narrowed);
         }),
     };
@@ -143,11 +147,9 @@ export class TenantDb {
   /** Locks these users' rows (in id order, so two lockers cannot deadlock) and returns their roles. */
   lockUsers(
     tx: TenantTx,
-    tenantId: string,
     ids: string[],
   ): Promise<{ id: string; role: Role }[]> {
-    const raw = this.rawTx.get(tx);
-    if (!raw) throw new Error('lockUsers needs a transaction from TenantDb');
+    const { raw, tenantId } = this.scopeOf(tx, 'lockUsers');
     return raw.$queryRaw<{ id: string; role: Role }[]>`
       SELECT id, role FROM users
       WHERE tenant_id = ${tenantId}::uuid AND id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
@@ -158,20 +160,21 @@ export class TenantDb {
    * The next quote number in this company's year: one upsert that both creates the counter
    * and increments it, so concurrent quotes queue on the counter row and never share a number.
    */
-  async nextQuoteSequence(
-    tx: TenantTx,
-    tenantId: string,
-    year: number,
-  ): Promise<number> {
-    const raw = this.rawTx.get(tx);
-    if (!raw)
-      throw new Error('nextQuoteSequence needs a transaction from TenantDb');
+  async nextQuoteSequence(tx: TenantTx, year: number): Promise<number> {
+    const { raw, tenantId } = this.scopeOf(tx, 'nextQuoteSequence');
     const [row] = await raw.$queryRaw<{ last: number }[]>`
       INSERT INTO quote_number_counters (tenant_id, year, last)
       VALUES (${tenantId}::uuid, ${year}, 1)
       ON CONFLICT (tenant_id, year) DO UPDATE SET last = quote_number_counters.last + 1
       RETURNING last`;
     return row!.last;
+  }
+
+  /** The raw transaction and tenant behind a narrowed one; named raw queries use only these. */
+  private scopeOf(tx: TenantTx, caller: string) {
+    const scope = this.rawTx.get(tx);
+    if (!scope) throw new Error(`${caller} needs a transaction from TenantDb`);
+    return scope;
   }
 
   private extend(tenantId: string) {

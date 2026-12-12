@@ -104,4 +104,15 @@ describe('quote requests', () => {
       .set(bearer(accessToken))
       .expect(400);
   });
+
+  it('a well-formed cursor with a non-UUID id is 400', async () => {
+    const { accessToken } = await signUp(server);
+    const cursor = Buffer.from('2026-01-01T00:00:00.000Z|x').toString(
+      'base64url',
+    );
+    await request(server)
+      .get(`/v1/quote-requests?cursor=${cursor}`)
+      .set(bearer(accessToken))
+      .expect(400);
+  });
 });

@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 
 /** A position in a newest-first list: the last row's createdAt and id. Opaque to clients. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type Cursor = { createdAt: Date; id: string };
 
 export function encodeCursor(row: Cursor): string {
@@ -12,7 +14,7 @@ export function encodeCursor(row: Cursor): string {
 export function decodeCursor(raw: string): Cursor {
   const [iso, id] = Buffer.from(raw, 'base64url').toString('utf8').split('|');
   const createdAt = new Date(iso ?? '');
-  if (!id || Number.isNaN(createdAt.getTime())) {
+  if (!id || !UUID.test(id) || Number.isNaN(createdAt.getTime())) {
     throw new BadRequestException('Invalid cursor');
   }
   return { createdAt, id };

@@ -196,4 +196,17 @@ describe('quotes', () => {
     }).expect(400);
     expect(res.body.message).toMatch(/total/i);
   });
+
+  it('a version number beyond int32 is 404', async () => {
+    const { accessToken } = await signUp(server);
+    const quoteId = await createQuote(server, accessToken);
+    await request(server)
+      .get(`/v1/quotes/${quoteId}/versions/3000000000`)
+      .set(bearer(accessToken))
+      .expect(404);
+    await request(server)
+      .get(`/v1/quotes/${quoteId}/versions/abc`)
+      .set(bearer(accessToken))
+      .expect(400);
+  });
 });

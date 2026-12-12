@@ -52,4 +52,25 @@ describe('money', () => {
       expect(() => lineAmount(q, 1)).toThrow(MoneyError);
     }
   });
+
+  it('unit price 10,000,000,000 is accepted', () => {
+    expect(lineAmount('1', 10_000_000_000)).toBe(10_000_000_000n);
+  });
+
+  it('a total of exactly 1,000,000,000,000 is accepted', () => {
+    expect(
+      computeTotals([
+        { quantity: '90', unitPrice: 10_000_000_000 },
+        { quantity: '1', unitPrice: 9_090_909_091 },
+      ]),
+    ).toMatchObject({
+      subtotal: 909_090_909_091n,
+      vat: 90_909_090_909n,
+      total: 1_000_000_000_000n,
+    });
+  });
+
+  it('1,000 × 333 is 333,000', () => {
+    expect(lineAmount('1000', 333)).toBe(333_000n);
+  });
 });

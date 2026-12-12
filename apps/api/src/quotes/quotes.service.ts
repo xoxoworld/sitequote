@@ -50,11 +50,7 @@ export class QuotesService {
         if (req.quote)
           throw new ConflictException('This request already has a quote');
         const year = quoteYear(now);
-        const seq = await this.tenantDb.nextQuoteSequence(
-          tx,
-          actor.tenantId,
-          year,
-        );
+        const seq = await this.tenantDb.nextQuoteSequence(tx, year);
         const quote = await tx.quote.create({
           data: {
             tenantId: actor.tenantId,
@@ -243,19 +239,22 @@ export class QuotesService {
               : 'Only the author can submit this version',
         );
       }
-      if (action === 'submit' && version.status === 'draft') {
-        const items = await tx.quoteItem.count({
-          where: { versionId: version.id },
-        });
-        if (items === 0)
-          throw new ConflictException(
-            'Add at least one item before submitting',
-          );
-      }
       await this.move(tx, actor, version, action, {
         reason,
         selfApproved: check.selfApproved,
       });
+      if (action === 'submit') {
+        // Counted after move() holds the version's row lock, so a save racing this submit has
+        // either committed (and is counted) or waits; throwing rolls the move back.
+        const items = await tx.quoteItem.count({
+          where: { versionId: version.id },
+        });
+        if (items === 0) {
+          throw new ConflictException(
+            'Add at least one item before submitting',
+          );
+        }
+      }
       const updated = await tx.quoteVersion.findFirstOrThrow({
         where: { id: version.id },
       });

@@ -39,11 +39,7 @@ export class MembersService {
     if (id === actor.id)
       throw new ConflictException('You cannot change your own role');
     return this.tenantDb.for(actor.tenantId).$transaction(async (tx) => {
-      const locked = await this.tenantDb.lockUsers(
-        tx,
-        actor.tenantId,
-        [actor.id, id].sort(),
-      );
+      const locked = await this.tenantDb.lockUsers(tx, [actor.id, id].sort());
       const target = locked.find((u) => u.id === id);
       if (!target) throw new NotFoundException();
       if (locked.find((u) => u.id === actor.id)?.role !== 'owner')
