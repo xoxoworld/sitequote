@@ -13,6 +13,8 @@ env:
   # Prisma's config reads DATABASE_URL at generate time (postinstall); the API validates both at boot.
   DATABASE_URL: postgresql://sitequote:sitequote@localhost:5432/sitequote
   REDIS_URL: redis://localhost:6379
+  # Integration tests use only this database (apps/api/test/setup).
+  DATABASE_URL_TEST: postgresql://sitequote:sitequote@localhost:5432/sitequote_test
 
 jobs:
   check:
@@ -38,10 +40,10 @@ jobs:
         env:
           POSTGRES_USER: sitequote
           POSTGRES_PASSWORD: sitequote
-          POSTGRES_DB: sitequote
+          POSTGRES_DB: sitequote_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U sitequote -d sitequote"
+          --health-cmd "pg_isready -U sitequote -d sitequote_test"
           --health-interval 3s --health-timeout 3s --health-retries 20
       redis:
         image: redis:7-alpine
