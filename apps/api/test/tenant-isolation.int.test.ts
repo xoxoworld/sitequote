@@ -1,0 +1,96 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types.js';
+import { createTestApp } from './helpers/app.js';
+import { bearer } from './helpers/auth.js';
+import { companyWithMember } from './helpers/company.js';
+import { resetDb } from './helpers/db.js';
+import { resetThrottle } from './helpers/throttle.js';
+
+/**
+ * Company A's owner aims every route at company B's rows. Each later stage adds its routes
+ * here: id routes must answer 404, list routes must hold no B rows.
+ */
+describe('tenant isolation', () => {
+  let app: INestApplication;
+  let restoreEnv: () => void;
+  let server: App;
+  let a: Awaited<ReturnType<typeof companyWithMember>>;
+  let b: Awaited<ReturnType<typeof companyWithMember>>;
+  let bPendingInvitationId: string;
+
+  beforeAll(async () => {
+    ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
+    server = app.getHttpServer();
+    await resetDb();
+    resetThrottle(app);
+    a = await companyWithMember(server);
+    b = await companyWithMember(server);
+    const inv = await request(server)
+      .post('/v1/invitations')
+      .set(bearer(b.owner.accessToken))
+      .send({ email: 'pending.b@example.com', role: 'estimator' })
+      .expect(201);
+    bPendingInvitationId = inv.body.id;
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+  });
+
+  const asA = () => bearer(a.owner.accessToken);
+
+  it.each([
+    [
+      'PATCH /members/:id/role',
+      () =>
+        request(server)
+          .patch(`/v1/members/${b.member.id}/role`)
+          .set(asA())
+          .send({ role: 'estimator' }),
+    ],
+    [
+      'PATCH /members/:id/role (B owner)',
+      () =>
+        request(server)
+          .patch(`/v1/members/${b.owner.id}/role`)
+          .set(asA())
+          .send({ role: 'estimator' }),
+    ],
+    [
+      'DELETE /invitations/:id',
+      () =>
+        request(server)
+          .delete(`/v1/invitations/${bPendingInvitationId}`)
+          .set(asA()),
+    ],
+  ])("%s on company B's id is 404", async (_name, call) => {
+    await call().expect(404);
+  });
+
+  it.each([
+    ['GET /members', '/v1/members', () => [b.owner.id, b.member.id]],
+    ['GET /invitations', '/v1/invitations', () => [bPendingInvitationId]],
+  ])('%s holds no company B rows', async (_name, path, bIds) => {
+    const res = await request(server).get(path).set(asA()).expect(200);
+    const ids = (res.body as { id: string }[]).map((r) => r.id);
+    for (const id of bIds()) expect(ids).not.toContain(id);
+  });
+
+  it("company B's rows are untouched", async () => {
+    const res = await request(server)
+      .get('/v1/members')
+      .set(bearer(b.owner.accessToken))
+      .expect(200);
+    expect(
+      res.body.find((m: { id: string }) => m.id === b.member.id).role,
+    ).toBe('manager');
+    const inv = await request(server)
+      .get('/v1/invitations')
+      .set(bearer(b.owner.accessToken))
+      .expect(200);
+    expect(inv.body.map((i: { id: string }) => i.id)).toContain(
+      bPendingInvitationId,
+    );
+  });
+});

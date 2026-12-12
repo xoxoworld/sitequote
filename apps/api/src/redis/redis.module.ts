@@ -1,6 +1,7 @@
 import { Global, Inject, Logger, Module, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
+import { createOutageLogger } from './outage-logger.js';
 import type { Env } from '../config/env.js';
 
 export const REDIS = Symbol('REDIS');
@@ -18,8 +19,10 @@ export const REDIS = Symbol('REDIS');
           connectTimeout: 1000,
           maxRetriesPerRequest: 1,
         });
-        // Without a listener, a connection error would crash the process.
-        client.on('error', (err: Error) => logger.warn(`redis error: ${err.message}`));
+        // Without a listener, a connection error would crash the process. Log once per outage.
+        const outage = createOutageLogger((msg) => logger.warn(msg));
+        client.on('error', (err: Error) => outage.onError(err));
+        client.on('ready', () => outage.onReady());
         return client;
       },
     },

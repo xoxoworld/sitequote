@@ -9,6 +9,15 @@ const envSchema = z.object({
   REDIS_URL: z
     .string({ error: 'is required' })
     .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL'),
+  JWT_SECRET: z.string({ error: 'is required' }).min(32, 'must be at least 32 characters'),
+  // Company sign-up is off unless turned on: production companies come from seeds and invites.
+  SIGNUP_ENABLED: z
+    .enum(['true', 'false'], { error: 'must be true or false' })
+    .default('false')
+    .transform((v) => v === 'true'),
+  // Proxies in front of the API (Render: 1). Rate limits key on the client IP they forward;
+  // 0 ignores X-Forwarded-For, so clients cannot spoof it.
+  TRUST_PROXY_HOPS: z.coerce.number({ error: 'must be a whole number' }).int().min(0).max(5).default(0),
 });
 
 export type Env = z.output<typeof envSchema>;

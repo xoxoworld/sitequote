@@ -1,21 +1,65 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { parseEnv } from './config/env.js';
+import { APP_GUARD } from '@nestjs/core';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
+import { AuditModule } from './audit/audit.module.js';
+import { InvitationsModule } from './invitations/invitations.module.js';
+import { accountEmail } from './auth/account-email.js';
+import { AuthenticationModule } from '@nestjs/authentication';
+import { AuthModule } from './auth/auth.module.js';
+import { ROOT_ENV_FILE } from './config/env-file.js';
+import { parseEnv, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
+import { MembersModule } from './members/members.module.js';
+import { MeModule } from './me/me.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { TenancyModule } from './tenancy/tenancy.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      // The repo-root .env (npm runs workspace scripts from apps/api).
-      envFilePath: ['../../.env'],
+      // The repo-root .env, found from this file's location.
+      envFilePath: [ROOT_ENV_FILE],
       validate: parseEnv,
     }),
+    // Every route needs a signed-in user from here on, unless marked @Public().
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        accessToken: {
+          key: config.get('JWT_SECRET', { infer: true }),
+          issuer: 'sitequote',
+          audience: 'sitequote-api',
+          ttl: '15m',
+        },
+        refreshToken: { ttl: '14d', absoluteTtl: '30d' },
+      }),
+    }),
+    // In-memory counters: one API instance. Move to Redis storage before scaling out.
+    ThrottlerModule.forRoot([
+      // Per IP address, on every route.
+      { name: 'default', ttl: minutes(1), limit: 100 },
+      // Per account and IP, wherever the request body names an email.
+      {
+        name: 'account',
+        ttl: minutes(15),
+        limit: 5,
+        skipIf: (context) => !accountEmail(context.switchToHttp().getRequest()),
+        getTracker: (req) => `${accountEmail(req)}|${normalizeIp(req.ip)}`,
+      },
+    ]),
     PrismaModule,
     RedisModule,
+    TenancyModule,
     HealthModule,
+    AuditModule,
+    AuthModule,
+    MeModule,
+    InvitationsModule,
+    MembersModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

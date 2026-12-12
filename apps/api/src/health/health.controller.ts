@@ -1,4 +1,5 @@
 import { Controller, Get, HttpException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import { HealthCheckService, PrismaHealthIndicator, type HealthCheckResult } from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisHealthIndicator } from './redis.health.js';
@@ -14,6 +15,8 @@ function toPublic(result: HealthCheckResult): PublicHealth {
   return { status: result.status === 'ok' ? 'ok' : 'error', details };
 }
 
+// Load balancers and uptime checks call these without a token.
+@Public()
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
