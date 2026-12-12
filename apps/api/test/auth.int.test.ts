@@ -5,6 +5,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './helpers/app.js';
 import { bearer, PASSWORD, signIn, signUp } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
+import { resetThrottle } from './helpers/throttle.js';
 
 async function startApp(env: Record<string, string> = {}) {
   const { app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true', ...env });
@@ -25,7 +26,10 @@ describe('auth', () => {
     await app.close();
     restoreEnv();
   });
-  beforeEach(resetDb);
+  beforeEach(async () => {
+    await resetDb();
+    resetThrottle(app);
+  });
 
   it('sign-up creates a company and an owner, then /me shows them', async () => {
     const { accessToken, refreshToken, email } = await signUp(server, { companyName: '자연건설' });

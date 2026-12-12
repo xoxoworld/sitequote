@@ -4,6 +4,7 @@ import type { App } from 'supertest/types.js';
 import { createTestApp } from './helpers/app.js';
 import { signUp, type Tokens } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
+import { resetThrottle } from './helpers/throttle.js';
 
 describe('refresh tokens', () => {
   let app: INestApplication;
@@ -20,7 +21,10 @@ describe('refresh tokens', () => {
     await app.close();
     restoreEnv();
   });
-  beforeEach(resetDb);
+  beforeEach(async () => {
+    await resetDb();
+    resetThrottle(app);
+  });
 
   it('refresh returns a new pair and the old refresh token stops working', async () => {
     const first = await signUp(server);
