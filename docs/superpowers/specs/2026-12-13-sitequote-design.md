@@ -129,7 +129,7 @@
 | 실시간 | WebSocket (Socket.IO), 회사 · 사용자 단위 방 |
 | 화면 | Next.js — 직원 화면, 고객 링크 페이지 (얇게) |
 | 저장소 구조 | 모노레포: `apps/api`, `apps/web`, `packages/shared`(API 타입 · 상태 정의 공유) |
-| 개발 · 테스트 | Docker Compose로 Postgres · Redis · S3 호환 저장소(MinIO). 통합 테스트는 실제 Postgres · Redis로 |
+| 개발 · 테스트 | Docker Compose로 Postgres · Redis · S3 호환 저장소(SeaweedFS — MinIO는 무료 이미지 배포를 중단). 통합 테스트는 실제 Postgres · Redis로 |
 | CI | GitHub Actions: lint · 타입 검사 · 단위 · 통합(서비스 컨테이너) · 빌드 |
 
 검토한 다른 안
@@ -148,7 +148,7 @@
 ## 7. 배포 · 데모
 
 - API(+ 같은 프로세스 안의 큐 워커): Render 무료 웹 서비스. 무료 플랜은 별도 워커 프로세스를 제공하지 않으므로 우선 한 프로세스로 돌리고, 코드는 워커를 분리할 수 있게 짠다.
-- Postgres: Neon. Redis: Upstash 또는 Render Key Value(무료). 파일: Cloudflare R2(로컬은 MinIO).
+- Postgres: Neon. Redis: Upstash 또는 Render Key Value(무료). 파일: Cloudflare R2(로컬은 SeaweedFS).
 - 화면: Vercel.
 - 이메일: Resend(visit-booking-api에서 이미 사용).
 - 무료 서버는 쉬는 동안 잠든다. 그동안 실시간 알림 · 만료 처리는 멈추고, 깨어난 뒤 밀린 작업을 처리하면 된다(데모로 충분).
