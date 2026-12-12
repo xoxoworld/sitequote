@@ -1,0 +1,13 @@
+{
+  "name": "@sitequote/shared",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Types and constants shared by the sitequote API and web app (TS source, no build step).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

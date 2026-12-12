@@ -1,0 +1,19 @@
+node_modules
+dist
+.next
+coverage
+*.tsbuildinfo
+next-env.d.ts
+test-results
+playwright-report
+
+# env files
+.env
+.env.*
+!.env.example
+
+# generated Prisma client
+apps/api/src/generated
+
+# plan workspaces
+.superpowers/
