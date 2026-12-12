@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { ROOT_ENV_FILE } from './config/env-file.js';
 import { parseEnv, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
+import { MembersModule } from './members/members.module.js';
 import { MeModule } from './me/me.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
@@ -57,6 +58,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     AuthModule,
     MeModule,
     InvitationsModule,
+    MembersModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
