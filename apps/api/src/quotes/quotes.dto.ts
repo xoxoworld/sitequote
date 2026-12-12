@@ -54,3 +54,10 @@ export class SaveContentDto {
   @Type(() => QuoteItemDto)
   items!: QuoteItemDto[];
 }
+
+export class RejectDto {
+  /** Why the version goes back to its author. */
+  @IsString()
+  @Length(1, 500)
+  reason!: string;
+}

@@ -23,6 +23,7 @@ model Tenant {
   quotes              Quote[]
   quoteVersions       QuoteVersion[]
   quoteItems          QuoteItem[]
+  quoteTransitions    QuoteTransition[]
 
   @@map("tenants")
 }
@@ -45,12 +46,13 @@ model User {
   role         Role
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  invitations   Invitation[]
-  auditLogs     AuditLog[]
-  quoteRequests QuoteRequest[]
-  quotes        Quote[]
-  quoteVersions QuoteVersion[]
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  invitations      Invitation[]
+  auditLogs        AuditLog[]
+  quoteRequests    QuoteRequest[]
+  quotes           Quote[]
+  quoteVersions    QuoteVersion[]
+  quoteTransitions QuoteTransition[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -209,10 +211,11 @@ model QuoteVersion {
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  quote  Quote       @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
-  author User        @relation(fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  items  QuoteItem[]
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  quote       Quote             @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  author      User              @relation(fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items       QuoteItem[]
+  transitions QuoteTransition[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, quoteId, versionNo])
@@ -240,4 +243,27 @@ model QuoteItem {
   @@unique([tenantId, id])
   @@index([tenantId, versionId, position])
   @@map("quote_items")
+}
+
+/// Every status change of a version, oldest first.
+model QuoteTransition {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  versionId    String      @map("version_id") @db.Uuid
+  /// Null when the customer acted (stage 4).
+  actorId      String?     @map("actor_id") @db.Uuid
+  action       String
+  fromStatus   QuoteStatus @map("from_status")
+  toStatus     QuoteStatus @map("to_status")
+  reason       String?
+  selfApproved Boolean     @default(false) @map("self_approved")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor   User?        @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, versionId, createdAt])
+  @@map("quote_transitions")
 }

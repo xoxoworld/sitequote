@@ -125,6 +125,28 @@ describe('tenant isolation', () => {
           .post(`/v1/quote-requests/${bFreeRequestId}/quote`)
           .set(asA()),
     ],
+    [
+      'POST /quotes/:id/versions/1/submit',
+      () =>
+        request(server)
+          .post(`/v1/quotes/${bQuoteId}/versions/1/submit`)
+          .set(asA()),
+    ],
+    [
+      'POST /quotes/:id/versions/1/approve',
+      () =>
+        request(server)
+          .post(`/v1/quotes/${bQuoteId}/versions/1/approve`)
+          .set(asA()),
+    ],
+    [
+      'POST /quotes/:id/versions/1/reject',
+      () =>
+        request(server)
+          .post(`/v1/quotes/${bQuoteId}/versions/1/reject`)
+          .set(asA())
+          .send({ reason: 'x' }),
+    ],
   ])("%s on company B's id is 404", async (_name, call) => {
     await call().expect(404);
   });

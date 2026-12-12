@@ -40,3 +40,32 @@ export async function companyWithMember(
     invitationId: inv.body.id as string,
   };
 }
+
+/** Invites and accepts one more member into the owner's company. */
+export async function addMember(
+  server: App,
+  ownerToken: string,
+  role: 'manager' | 'estimator',
+  email: string,
+): Promise<Member> {
+  const inv = await request(server)
+    .post('/v1/invitations')
+    .set(bearer(ownerToken))
+    .send({ email, role })
+    .expect(201);
+  const tokens = (
+    await request(server)
+      .post('/v1/invitations/accept')
+      .send({
+        token: inv.body.token,
+        name: role,
+        password: 'correct horse battery',
+      })
+      .expect(201)
+  ).body as Tokens;
+  const me = await request(server)
+    .get('/v1/me')
+    .set(bearer(tokens.accessToken))
+    .expect(200);
+  return { ...tokens, id: me.body.id as string, email };
+}

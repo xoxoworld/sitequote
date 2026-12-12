@@ -16,7 +16,14 @@ import {
   quoteYear,
   seoulDate,
 } from './quote-number.js';
-import { itemView, LIVE_STATUSES, versionSummary, won } from './quote-views.js';
+import { checkActor, type QuoteAction, TRANSITIONS } from './quote-state.js';
+import {
+  historyView,
+  itemView,
+  LIVE_STATUSES,
+  versionSummary,
+  won,
+} from './quote-views.js';
 import type { SaveContentDto } from './quotes.dto.js';
 
 /** How long a new version stays valid by default. */
@@ -206,6 +213,78 @@ export class QuotesService {
     return this.readVersion(db, quoteId, versionNo);
   }
 
+  /**
+   * Moves a version along one row of the transition table. The status check is the update's own
+   * condition, so of two racing requests exactly one changes the row and writes history.
+   */
+  async transition(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    action: Exclude<QuoteAction, 'supersede'>,
+    reason?: string,
+  ) {
+    const { from, to } = TRANSITIONS[action];
+    const db = this.tenantDb.for(actor.tenantId);
+    return db.$transaction(async (tx) => {
+      const version = await this.findVersion(tx, quoteId, versionNo);
+      const approverCount = await tx.user.count({
+        where: { role: { in: ['owner', 'manager'] } },
+      });
+      const check = checkActor(action, actor, version, approverCount);
+      if (!check.allowed) {
+        throw new ForbiddenException(
+          check.reason === 'own_version'
+            ? 'You cannot review your own version'
+            : check.reason === 'role'
+              ? 'Only an owner or a manager can review a version'
+              : 'Only the author can submit this version',
+        );
+      }
+      if (action === 'submit' && version.status === 'draft') {
+        const items = await tx.quoteItem.count({
+          where: { versionId: version.id },
+        });
+        if (items === 0)
+          throw new ConflictException(
+            'Add at least one item before submitting',
+          );
+      }
+      const { count } = await tx.quoteVersion.updateMany({
+        where: { id: version.id, status: from },
+        data: { status: to },
+      });
+      if (count === 0) {
+        const current = await tx.quoteVersion.findFirst({
+          where: { id: version.id },
+          select: { status: true },
+        });
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: 'Already handled',
+          status: current?.status ?? version.status,
+        });
+      }
+      await tx.quoteTransition.create({
+        data: {
+          tenantId: actor.tenantId,
+          versionId: version.id,
+          actorId: actor.id,
+          action,
+          fromStatus: from,
+          toStatus: to,
+          reason: reason ?? null,
+          selfApproved: check.selfApproved,
+        },
+      });
+      const updated = await tx.quoteVersion.findFirstOrThrow({
+        where: { id: version.id },
+      });
+      return versionSummary(updated);
+    });
+  }
+
   private async findVersion(tx: TenantTx, quoteId: string, versionNo: number) {
     const version = await tx.quoteVersion.findFirst({
       where: { quoteId, versionNo },
@@ -221,9 +300,19 @@ export class QuotesService {
   ) {
     const version = await db.quoteVersion.findFirst({
       where: { quoteId, versionNo },
-      include: { items: { orderBy: { position: 'asc' } } },
+      include: {
+        items: { orderBy: { position: 'asc' } },
+        transitions: {
+          orderBy: { createdAt: 'asc' },
+          include: { actor: { select: { id: true, name: true } } },
+        },
+      },
     });
     if (!version) throw new NotFoundException();
-    return { ...versionSummary(version), items: version.items.map(itemView) };
+    return {
+      ...versionSummary(version),
+      items: version.items.map(itemView),
+      history: version.transitions.map(historyView),
+    };
   }
 }

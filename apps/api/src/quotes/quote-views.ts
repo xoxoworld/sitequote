@@ -60,3 +60,26 @@ export function itemView(i: ItemRow) {
     note: i.note,
   };
 }
+
+type TransitionRow = {
+  action: string;
+  fromStatus: QuoteStatus;
+  toStatus: QuoteStatus;
+  actor: { id: string; name: string } | null;
+  reason: string | null;
+  selfApproved: boolean;
+  createdAt: Date;
+};
+
+/** One history row; actor is null when the customer acted. */
+export function historyView(t: TransitionRow) {
+  return {
+    action: t.action,
+    fromStatus: t.fromStatus,
+    toStatus: t.toStatus,
+    actor: t.actor,
+    reason: t.reason,
+    selfApproved: t.selfApproved,
+    createdAt: t.createdAt,
+  };
+}

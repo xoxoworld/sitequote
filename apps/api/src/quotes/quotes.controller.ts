@@ -12,7 +12,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { PageQueryDto } from '../common/page-query.dto.js';
-import { SaveContentDto } from './quotes.dto.js';
+import { RejectDto, SaveContentDto } from './quotes.dto.js';
 import { QuotesService } from './quotes.service.js';
 
 @Controller()
@@ -57,5 +57,36 @@ export class QuotesController {
     @Body() body: SaveContentDto,
   ) {
     return this.quotes.saveContent(actor, id, no, body);
+  }
+
+  /** Author only: sends the draft for internal approval. */
+  @Post('quotes/:id/versions/:no/submit')
+  submit(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', ParseIntPipe) no: number,
+  ) {
+    return this.quotes.transition(actor, id, no, 'submit');
+  }
+
+  /** Owner or manager, not the author (unless the owner is the only approver). */
+  @Post('quotes/:id/versions/:no/approve')
+  approve(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', ParseIntPipe) no: number,
+  ) {
+    return this.quotes.transition(actor, id, no, 'approve');
+  }
+
+  /** Owner or manager: returns the version to its author as a draft. */
+  @Post('quotes/:id/versions/:no/reject')
+  reject(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', ParseIntPipe) no: number,
+    @Body() body: RejectDto,
+  ) {
+    return this.quotes.transition(actor, id, no, 'reject', body.reason);
   }
 }
