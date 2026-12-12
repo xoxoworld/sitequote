@@ -4,6 +4,7 @@ import { ROOT_ENV_FILE } from './config/env-file.js';
 import { parseEnv } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { TenancyModule } from './tenancy/tenancy.module.js';
 import { RedisModule } from './redis/redis.module.js';
 
 @Module({
@@ -16,6 +17,7 @@ import { RedisModule } from './redis/redis.module.js';
     }),
     PrismaModule,
     RedisModule,
+    TenancyModule,
     HealthModule,
   ],
 })

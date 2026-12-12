@@ -1,4 +1,3 @@
-// Models arrive in stage 2 (tenants, users).
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
@@ -8,4 +7,99 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+/// A company. Every business table carries tenant_id and references rows as (tenant_id, id).
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  users       User[]
+  invitations Invitation[]
+  auditLogs   AuditLog[]
+
+  @@map("tenants")
+}
+
+enum Role {
+  owner
+  manager
+  estimator
+
+  @@map("role")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// Normalized (trimmed, NFC, lowercase). Unique across companies: sign-in is by email alone.
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  role         Role
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitations Invitation[]
+  auditLogs   AuditLog[]
+
+  @@unique([tenantId, id])
+  @@map("users")
+}
+
+model Invitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  email       String
+  role        Role
+  /// SHA-256 (hex) of the one-time token; the token itself is never stored.
+  tokenHash   String    @unique @map("token_hash")
+  invitedById String    @map("invited_by_id") @db.Uuid
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation(fields: [tenantId, invitedById], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, email])
+  @@map("invitations")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  action    String
+  targetId  String   @map("target_id")
+  data      Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User   @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("audit_logs")
+}
+
+/// @nestjs/authentication's RefreshTokenRecord. Keyed by user, not tenant: auth infrastructure.
+model RefreshToken {
+  /// SHA-256 of the token.
+  id              String    @id
+  familyId        String    @map("family_id")
+  userId          String    @map("user_id")
+  createdAt       DateTime  @map("created_at") @db.Timestamptz
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz
+  familyExpiresAt DateTime  @map("family_expires_at") @db.Timestamptz
+  usedAt          DateTime? @map("used_at") @db.Timestamptz
+  claims          Json?
+  /// A family counts as revoked when any of its tokens is.
+  revoked         Boolean   @default(false)
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([familyExpiresAt])
+  @@map("refresh_tokens")
 }
