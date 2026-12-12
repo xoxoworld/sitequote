@@ -16,6 +16,11 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
         connectionString: config.get('DATABASE_URL', { infer: true }),
         // Bounds a connect to an unresponsive host; otherwise shutdown waits on it forever.
         connectionTimeoutMillis: 5000,
+        // Bounds a query on an open connection: the server cancels after 5s, and the client gives up
+        // at 6s if the network itself has stalled. keepAlive lets the OS notice a dead peer sooner.
+        statement_timeout: 5000,
+        query_timeout: 6000,
+        keepAlive: true,
       }),
     });
   }

@@ -39,6 +39,16 @@ describe('health', () => {
     });
   });
 
+  it('ready reports only up/down per dependency, no driver error text', async () => {
+    await withApp({ REDIS_URL: CLOSED_REDIS, DATABASE_URL: SILENT_DB }, async (server) => {
+      const res = await request(server).get('/v1/health/ready').expect(503);
+      expect(res.body).toEqual({
+        status: 'error',
+        details: { database: { status: 'down' }, redis: { status: 'down' } },
+      });
+    });
+  });
+
   it('ready is 503 within 1.5s when the database does not answer', async () => {
     await withApp({ DATABASE_URL: SILENT_DB }, async (server) => {
       const started = Date.now();
