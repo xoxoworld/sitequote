@@ -175,6 +175,16 @@ describe('quotes', () => {
     }).expect(400);
   });
 
+  it('an impossible calendar date is 400', async () => {
+    const { accessToken } = await signUp(server);
+    const quoteId = await createQuote(server, accessToken);
+    const year = Number(inDays(0).slice(0, 4)) + 1;
+    await saveContent(server, accessToken, quoteId, 1, {
+      validUntil: `${year}-02-30`,
+      items: ITEMS,
+    }).expect(400);
+  });
+
   it('over-cap totals are 400', async () => {
     const { accessToken } = await signUp(server);
     const quoteId = await createQuote(server, accessToken);

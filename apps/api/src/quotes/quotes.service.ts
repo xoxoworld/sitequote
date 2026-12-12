@@ -14,6 +14,7 @@ import { computeTotals, MoneyError } from './money.js';
 import {
   addDays,
   formatQuoteNumber,
+  isCalendarDate,
   quoteYear,
   seoulDate,
 } from './quote-number.js';
@@ -170,7 +171,7 @@ export class QuotesService {
     dto: SaveContentDto,
   ) {
     const today = seoulDate(new Date());
-    if (Number.isNaN(Date.parse(dto.validUntil)) || dto.validUntil < today) {
+    if (!isCalendarDate(dto.validUntil) || dto.validUntil < today) {
       throw new BadRequestException(`validUntil must be a date from ${today}`);
     }
     let totals: ReturnType<typeof computeTotals>;
