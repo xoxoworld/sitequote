@@ -1,4 +1,4 @@
-import { checkActor, TRANSITIONS } from './quote-state.js';
+import { allowedActions, checkActor, TRANSITIONS } from './quote-state.js';
 
 const author = { id: 'author', role: 'estimator' as const };
 const version = { authorId: 'author' };
@@ -93,5 +93,52 @@ describe('the quote transition table', () => {
       checkActor('supersede', { id: 'x', role: 'estimator' }, version, 2)
         .allowed,
     ).toBe(true);
+  });
+});
+
+describe('allowed actions', () => {
+  const draft = { status: 'draft' as const, authorId: 'author' };
+  const inReview = { status: 'in_review' as const, authorId: 'author' };
+
+  it('the author of a draft may edit and submit', () => {
+    expect(
+      allowedActions(draft, { id: 'author', role: 'estimator' }, 2),
+    ).toEqual(['edit', 'submit']);
+    expect(allowedActions(draft, { id: 'x', role: 'owner' }, 2)).toEqual([]);
+  });
+
+  it('an estimator may not approve', () => {
+    expect(allowedActions(inReview, { id: 'x', role: 'estimator' }, 2)).toEqual(
+      [],
+    );
+  });
+
+  it('the author sees no approve on their own version', () => {
+    expect(
+      allowedActions(inReview, { id: 'author', role: 'manager' }, 2),
+    ).toEqual([]);
+  });
+
+  it('the sole owner sees approve on their own version', () => {
+    expect(
+      allowedActions(inReview, { id: 'author', role: 'owner' }, 1),
+    ).toEqual(['approve', 'reject']);
+  });
+
+  it('another approver sees approve and reject', () => {
+    expect(allowedActions(inReview, { id: 'm', role: 'manager' }, 2)).toEqual([
+      'approve',
+      'reject',
+    ]);
+  });
+
+  it('a superseded version allows nothing', () => {
+    expect(
+      allowedActions(
+        { status: 'superseded', authorId: 'author' },
+        { id: 'author', role: 'owner' },
+        1,
+      ),
+    ).toEqual([]);
   });
 });

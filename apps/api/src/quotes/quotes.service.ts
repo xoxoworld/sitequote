@@ -26,7 +26,12 @@ import {
   quoteYear,
   seoulDate,
 } from './quote-number.js';
-import { checkActor, type QuoteAction, TRANSITIONS } from './quote-state.js';
+import {
+  allowedActions,
+  checkActor,
+  type QuoteAction,
+  TRANSITIONS,
+} from './quote-state.js';
 import {
   historyView,
   isoDate,
@@ -36,6 +41,9 @@ import {
   won,
 } from './quote-views.js';
 import type { SaveContentDto } from './quotes.dto.js';
+
+/** Every version view names its author. */
+const WITH_AUTHOR = { author: { select: { id: true, name: true } } } as const;
 
 /** How long a new version stays valid by default. */
 export const DEFAULT_VALID_DAYS = 30;
@@ -80,6 +88,7 @@ export class QuotesService {
               `${addDays(seoulDate(now), DEFAULT_VALID_DAYS)}T00:00:00Z`,
             ),
           },
+          include: WITH_AUTHOR,
         });
         return {
           id: quote.id,
@@ -156,11 +165,17 @@ export class QuotesService {
             category: true,
           },
         },
-        versions: { orderBy: { versionNo: 'asc' } },
+        versions: { orderBy: { versionNo: 'asc' }, include: WITH_AUTHOR },
       },
     });
     if (!quote) throw new NotFoundException();
-    return { ...quote, versions: quote.versions.map(versionSummary) };
+    return {
+      ...quote,
+      versions: quote.versions.map(versionSummary),
+      canStartNewVersion: quote.versions.some(
+        (v) => v.status === 'ready_to_send',
+      ),
+    };
   }
 
   async getVersion(
@@ -170,6 +185,7 @@ export class QuotesService {
   ): Promise<VersionView<Date>> {
     return this.readVersion(
       this.tenantDb.for(actor.tenantId),
+      actor,
       quoteId,
       versionNo,
     );
@@ -228,7 +244,7 @@ export class QuotesService {
         })),
       });
     });
-    return this.readVersion(db, quoteId, versionNo);
+    return this.readVersion(db, actor, quoteId, versionNo);
   }
 
   /**
@@ -245,9 +261,7 @@ export class QuotesService {
     const db = this.tenantDb.for(actor.tenantId);
     return db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
-      const approverCount = await tx.user.count({
-        where: { role: { in: ['owner', 'manager'] } },
-      });
+      const approverCount = await this.countApprovers(tx);
       const check = checkActor(action, actor, version, approverCount);
       if (!check.allowed) {
         throw new ForbiddenException(
@@ -276,6 +290,7 @@ export class QuotesService {
       }
       const updated = await tx.quoteVersion.findFirstOrThrow({
         where: { id: version.id },
+        include: WITH_AUTHOR,
       });
       return versionSummary(updated);
     });
@@ -356,7 +371,7 @@ export class QuotesService {
         throw new ConflictException('Already handled');
       throw err;
     }
-    return this.readVersion(db, quoteId, versionNo);
+    return this.readVersion(db, actor, quoteId, versionNo);
   }
 
   /**
@@ -409,14 +424,21 @@ export class QuotesService {
     return version;
   }
 
+  /** Owners plus managers: whether a sole owner may approve their own version. */
+  private countApprovers(db: Pick<TenantTx, 'user'>): Promise<number> {
+    return db.user.count({ where: { role: { in: ['owner', 'manager'] } } });
+  }
+
   private async readVersion(
-    db: Pick<TenantTx, 'quoteVersion'>,
+    db: Pick<TenantTx, 'quoteVersion' | 'user'>,
+    actor: Principal,
     quoteId: string,
     versionNo: number,
-  ) {
+  ): Promise<VersionView<Date>> {
     const version = await db.quoteVersion.findFirst({
       where: { quoteId, versionNo },
       include: {
+        ...WITH_AUTHOR,
         items: { orderBy: { position: 'asc' } },
         transitions: {
           orderBy: { createdAt: 'asc' },
@@ -429,6 +451,11 @@ export class QuotesService {
       ...versionSummary(version),
       items: version.items.map(itemView),
       history: version.transitions.map(historyView),
+      allowedActions: allowedActions(
+        version,
+        actor,
+        await this.countApprovers(db),
+      ),
     };
   }
 }

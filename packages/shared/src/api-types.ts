@@ -29,10 +29,14 @@ export type QuoteRequestView<D = string> = {
   quoteId: string | null;
 };
 
+/** What the caller may do with a version; the screen shows exactly these. */
+export type VersionAction = "edit" | "submit" | "approve" | "reject";
+
 export type VersionSummary<D = string> = {
   versionNo: number;
   status: QuoteStatus;
   authorId: string;
+  author: { id: string; name: string };
   /** YYYY-MM-DD */
   validUntil: string;
   subtotal: number;
@@ -67,6 +71,7 @@ export type HistoryEntry<D = string> = {
 export type VersionView<D = string> = VersionSummary<D> & {
   items: ItemView[];
   history: HistoryEntry<D>[];
+  allowedActions: VersionAction[];
 };
 
 export type QuoteListItem<D = string> = {
@@ -90,6 +95,8 @@ export type QuoteDetail<D = string> = {
     category: string;
   };
   versions: VersionSummary<D>[];
+  /** True when the live version is ready_to_send. */
+  canStartNewVersion: boolean;
 };
 
 /** Body of PUT /quotes/:id/versions/:no/content. */

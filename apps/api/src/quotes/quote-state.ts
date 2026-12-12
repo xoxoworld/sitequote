@@ -1,3 +1,4 @@
+import type { VersionAction } from '@sitequote/shared';
 import type { QuoteStatus, Role } from '../generated/prisma/enums.js';
 
 /** Stage 4 adds send, accept, request_changes, decline, expire, withdraw and resend. */
@@ -50,4 +51,21 @@ export function checkActor(
     case 'supersede':
       return { allowed: true, selfApproved: false };
   }
+}
+
+/** What the caller may do with this version now; the screen shows exactly these buttons. */
+export function allowedActions(
+  version: { status: QuoteStatus; authorId: string },
+  actor: { id: string; role: Role },
+  approverCount: number,
+): VersionAction[] {
+  if (version.status === 'draft') {
+    return actor.id === version.authorId ? ['edit', 'submit'] : [];
+  }
+  if (version.status === 'in_review') {
+    return (['approve', 'reject'] as const).filter(
+      (action) => checkActor(action, actor, version, approverCount).allowed,
+    );
+  }
+  return [];
 }
