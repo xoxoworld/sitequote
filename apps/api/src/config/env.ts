@@ -9,6 +9,12 @@ const envSchema = z.object({
   REDIS_URL: z
     .string({ error: 'is required' })
     .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL'),
+  JWT_SECRET: z.string({ error: 'is required' }).min(32, 'must be at least 32 characters'),
+  // Company sign-up is off unless turned on: production companies come from seeds and invites.
+  SIGNUP_ENABLED: z
+    .enum(['true', 'false'], { error: 'must be true or false' })
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type Env = z.output<typeof envSchema>;

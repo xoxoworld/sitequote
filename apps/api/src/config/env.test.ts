@@ -4,6 +4,7 @@ const base = {
   DATABASE_URL: 'postgresql://u:p@h:5432/d',
   REDIS_URL: 'redis://h:6379',
   PORT: '4000',
+  JWT_SECRET: 'x'.repeat(32),
 };
 const valid = (overrides: Record<string, string | undefined> = {}) => ({ ...base, ...overrides });
 
@@ -14,6 +15,8 @@ describe('parseEnv', () => {
       PORT: 4000,
       DATABASE_URL: 'postgresql://u:p@h:5432/d',
       REDIS_URL: 'redis://h:6379',
+      JWT_SECRET: 'x'.repeat(32),
+      SIGNUP_ENABLED: false,
     });
   });
 
@@ -35,5 +38,19 @@ describe('parseEnv', () => {
 
   it('names every invalid variable at once', () => {
     expect(() => parseEnv({})).toThrow(/DATABASE_URL[\s\S]*REDIS_URL|REDIS_URL[\s\S]*DATABASE_URL/);
+  });
+
+  it('requires JWT_SECRET of at least 32 characters', () => {
+    expect(() => parseEnv(valid({ JWT_SECRET: undefined }))).toThrow(/JWT_SECRET/);
+    expect(() => parseEnv(valid({ JWT_SECRET: 'x'.repeat(31) }))).toThrow(/JWT_SECRET/);
+  });
+
+  it('SIGNUP_ENABLED defaults to false', () => {
+    expect(parseEnv(valid()).SIGNUP_ENABLED).toBe(false);
+  });
+
+  it('SIGNUP_ENABLED=true parses to true', () => {
+    expect(parseEnv(valid({ SIGNUP_ENABLED: 'true' })).SIGNUP_ENABLED).toBe(true);
+    expect(() => parseEnv(valid({ SIGNUP_ENABLED: 'yes' }))).toThrow(/SIGNUP_ENABLED/);
   });
 });

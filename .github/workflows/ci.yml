@@ -13,6 +13,7 @@ env:
   # Prisma's config reads DATABASE_URL at generate time (postinstall); the API validates both at boot.
   DATABASE_URL: postgresql://sitequote:sitequote@localhost:5432/sitequote
   REDIS_URL: redis://localhost:6379
+  JWT_SECRET: ci-only-secret-that-is-at-least-32-characters
   # Integration tests use only this database (apps/api/test/setup).
   DATABASE_URL_TEST: postgresql://sitequote:sitequote@localhost:5432/sitequote_test
 
