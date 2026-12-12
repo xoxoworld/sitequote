@@ -166,4 +166,14 @@ describe('TenantDb', () => {
       }),
     ).rejects.toMatchObject({ code: 'P2003' });
   });
+
+  it('exposes only the scoped models and $transaction', () => {
+    const db = tenantDb.for(a.tenantId);
+    // @ts-expect-error refresh tokens are not company data
+    expect(db.refreshToken).toBeUndefined();
+    // @ts-expect-error raw SQL would bypass the scope
+    expect(db.$queryRaw).toBeUndefined();
+    // @ts-expect-error the tenant table is the scope itself
+    expect(db.tenant).toBeUndefined();
+  });
 });
