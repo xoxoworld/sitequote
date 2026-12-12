@@ -6,7 +6,9 @@ import { normalizeEmail } from '../auth/normalize-email.js';
 export const INVITABLE_ROLES = ['manager', 'estimator'] as const;
 
 export class CreateInvitationDto {
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? normalizeEmail(value) : value))
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? normalizeEmail(value) : value,
+  )
   @IsEmail()
   @MaxLength(254)
   email!: string;

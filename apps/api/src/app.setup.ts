@@ -5,16 +5,33 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 /** Shared by main.ts and tests, so tests run the same app as production. */
 export function configureApp(app: INestApplication): void {
-  const hops = app.get(ConfigService<Env, true>).get('TRUST_PROXY_HOPS', { infer: true });
+  const hops = app
+    .get(ConfigService<Env, true>)
+    .get('TRUST_PROXY_HOPS', { infer: true });
   // Exactly this many hops, never `true`: otherwise X-Forwarded-For could be spoofed.
   if (hops > 0) app.getHttpAdapter().getInstance().set('trust proxy', hops);
   app.setGlobalPrefix('v1');
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   app.enableShutdownHooks();
 
   // Docs live outside the v1 prefix: /docs (UI) and /docs-json (OpenAPI document).
-  const config = new DocumentBuilder().setTitle('sitequote API').setVersion('0.1.0').addBearerAuth().build();
-  SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, config), {
-    jsonDocumentUrl: 'docs-json',
-  });
+  const config = new DocumentBuilder()
+    .setTitle('sitequote API')
+    .setVersion('0.1.0')
+    .addBearerAuth()
+    .build();
+  SwaggerModule.setup(
+    'docs',
+    app,
+    () => SwaggerModule.createDocument(app, config),
+    {
+      jsonDocumentUrl: 'docs-json',
+    },
+  );
 }

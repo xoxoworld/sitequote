@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
+import {
+  ThrottlerGuard,
+  ThrottlerModule,
+  minutes,
+  normalizeIp,
+} from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { accountEmail } from './auth/account-email.js';

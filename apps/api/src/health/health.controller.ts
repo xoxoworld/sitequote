@@ -1,10 +1,23 @@
-import { Controller, Get, HttpException, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
-import { HealthCheckService, PrismaHealthIndicator, type HealthCheckResult } from '@nestjs/terminus';
+import {
+  HealthCheckService,
+  PrismaHealthIndicator,
+  type HealthCheckResult,
+} from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisHealthIndicator } from './redis.health.js';
 
-type PublicHealth = { status: 'ok' | 'error'; details: Record<string, { status: 'up' | 'down' }> };
+type PublicHealth = {
+  status: 'ok' | 'error';
+  details: Record<string, { status: 'up' | 'down' }>;
+};
 
 /** Public bodies carry only up/down per dependency; driver messages stay in the server log. */
 function toPublic(result: HealthCheckResult): PublicHealth {
@@ -40,7 +53,10 @@ export class HealthController {
     try {
       return toPublic(
         await this.health.check([
-          () => this.prismaIndicator.pingCheck('database', this.prisma, { timeout: 1000 }),
+          () =>
+            this.prismaIndicator.pingCheck('database', this.prisma, {
+              timeout: 1000,
+            }),
           () => this.redisIndicator.isHealthy('redis'),
         ]),
       );

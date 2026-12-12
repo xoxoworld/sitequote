@@ -29,8 +29,16 @@ describe('body whitelist', () => {
 
   it('invite with tenantId or role owner is 400', async () => {
     const { owner } = await companyWithMember(server);
-    const invite = (body: object) => request(server).post('/v1/invitations').set(bearer(owner.accessToken)).send(body);
-    await invite({ email: 'x@example.com', role: 'manager', tenantId: OTHER }).expect(400);
+    const invite = (body: object) =>
+      request(server)
+        .post('/v1/invitations')
+        .set(bearer(owner.accessToken))
+        .send(body);
+    await invite({
+      email: 'x@example.com',
+      role: 'manager',
+      tenantId: OTHER,
+    }).expect(400);
     await invite({ email: 'x@example.com', role: 'owner' }).expect(400);
   });
 
@@ -44,7 +52,12 @@ describe('body whitelist', () => {
     const accept = (extra: object) =>
       request(server)
         .post('/v1/invitations/accept')
-        .send({ token: inv.body.token, name: 'X', password: PASSWORD, ...extra });
+        .send({
+          token: inv.body.token,
+          name: 'X',
+          password: PASSWORD,
+          ...extra,
+        });
     await accept({ tenantId: OTHER }).expect(400);
     await accept({ role: 'owner' }).expect(400);
     await accept({ email: 'other@example.com' }).expect(400);

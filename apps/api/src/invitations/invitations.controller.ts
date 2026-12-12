@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
 import { CurrentUser, Public } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -25,7 +34,10 @@ export class InvitationsController {
   @Roles('owner')
   @Delete(':id')
   @HttpCode(204)
-  cancel(@CurrentUser() actor: Principal, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+  cancel(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
     return this.invitations.cancel(actor, id);
   }
 

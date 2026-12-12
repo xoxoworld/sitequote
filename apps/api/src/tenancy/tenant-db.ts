@@ -22,19 +22,28 @@ const WHERE_OPERATIONS = new Set([
   'deleteMany',
   'upsert',
 ]);
-const CREATE_OPERATIONS = new Set(['create', 'createMany', 'createManyAndReturn']);
+const CREATE_OPERATIONS = new Set([
+  'create',
+  'createMany',
+  'createManyAndReturn',
+]);
 
 function withTenant(data: Args | undefined, tenantId: string): Args {
   checkNoTenantRelation(data);
   if (data?.tenantId !== undefined && data.tenantId !== tenantId) {
-    throw new Error(`Refusing to write a row for another tenant (${String(data.tenantId)})`);
+    throw new Error(
+      `Refusing to write a row for another tenant (${String(data.tenantId)})`,
+    );
   }
   return { ...data, tenantId };
 }
 
 /** A nested `tenant: { connect }` would set tenant_id past the scalar check. */
 function checkNoTenantRelation(data: Args | undefined): void {
-  if (data && 'tenant' in data) throw new Error('Refusing to write the tenant relation; the scope sets tenantId');
+  if (data && 'tenant' in data)
+    throw new Error(
+      'Refusing to write the tenant relation; the scope sets tenantId',
+    );
 }
 
 function checkNoTenantChange(data: Args | undefined, tenantId: string): void {
@@ -45,7 +54,11 @@ function checkNoTenantChange(data: Args | undefined, tenantId: string): void {
 }
 
 /** Adds the tenant to one operation's arguments. */
-function scopeArgs(operation: string, args: Args | undefined, tenantId: string): Args {
+function scopeArgs(
+  operation: string,
+  args: Args | undefined,
+  tenantId: string,
+): Args {
   const scoped: Args = { ...args };
   if (WHERE_OPERATIONS.has(operation)) {
     // Spread first, so a caller-supplied tenantId cannot override the scope.
@@ -60,7 +73,11 @@ function scopeArgs(operation: string, args: Args | undefined, tenantId: string):
     scoped.create = withTenant(scoped.create, tenantId);
     checkNoTenantChange(scoped.update, tenantId);
   }
-  if (operation === 'update' || operation === 'updateMany' || operation === 'updateManyAndReturn') {
+  if (
+    operation === 'update' ||
+    operation === 'updateMany' ||
+    operation === 'updateManyAndReturn'
+  ) {
     checkNoTenantChange(scoped.data, tenantId);
   }
   return scoped;
@@ -80,8 +97,13 @@ export type TenantClient = Pick<Extended, ScopedModel> & {
   $transaction<T>(fn: (tx: TenantTx) => Promise<T>): Promise<T>;
 };
 
-function pickModels<T extends Record<ScopedModel, unknown>>(client: T): Pick<T, ScopedModel> {
-  return Object.fromEntries(SCOPED_MODELS.map((m) => [m, client[m]])) as Pick<T, ScopedModel>;
+function pickModels<T extends Record<ScopedModel, unknown>>(
+  client: T,
+): Pick<T, ScopedModel> {
+  return Object.fromEntries(SCOPED_MODELS.map((m) => [m, client[m]])) as Pick<
+    T,
+    ScopedModel
+  >;
 }
 
 /**
@@ -110,7 +132,11 @@ export class TenantDb {
   }
 
   /** Locks these users' rows (in id order, so two lockers cannot deadlock) and returns their roles. */
-  lockUsers(tx: TenantTx, tenantId: string, ids: string[]): Promise<{ id: string; role: Role }[]> {
+  lockUsers(
+    tx: TenantTx,
+    tenantId: string,
+    ids: string[],
+  ): Promise<{ id: string; role: Role }[]> {
     const raw = this.rawTx.get(tx);
     if (!raw) throw new Error('lockUsers needs a transaction from TenantDb');
     return raw.$queryRaw<{ id: string; role: Role }[]>`
@@ -121,13 +147,24 @@ export class TenantDb {
 
   private extend(tenantId: string) {
     const scope = {
-      $allOperations({ operation, args, query }: { operation: string; args: any; query: (args: any) => Promise<any> }) {
+      $allOperations({
+        operation,
+        args,
+        query,
+      }: {
+        operation: string;
+        args: any;
+        query: (args: any) => Promise<any>;
+      }) {
         return query(scopeArgs(operation, args, tenantId));
       },
     };
     return this.prisma.$extends({
       name: 'tenant-scope',
-      query: Object.fromEntries(SCOPED_MODELS.map((m) => [m, scope])) as Record<ScopedModel, typeof scope>,
+      query: Object.fromEntries(SCOPED_MODELS.map((m) => [m, scope])) as Record<
+        ScopedModel,
+        typeof scope
+      >,
     });
   }
 }

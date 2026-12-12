@@ -1,10 +1,21 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { Role } from '../generated/prisma/enums.js';
 import { TenantDb } from '../tenancy/tenant-db.js';
 
-const memberFields = { id: true, email: true, name: true, role: true, createdAt: true } as const;
+const memberFields = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  createdAt: true,
+} as const;
 
 @Injectable()
 export class MembersService {
@@ -14,7 +25,9 @@ export class MembersService {
   ) {}
 
   list(actor: Principal) {
-    return this.tenantDb.for(actor.tenantId).user.findMany({ select: memberFields, orderBy: { createdAt: 'asc' } });
+    return this.tenantDb
+      .for(actor.tenantId)
+      .user.findMany({ select: memberFields, orderBy: { createdAt: 'asc' } });
   }
 
   /**
@@ -23,18 +36,31 @@ export class MembersService {
    * could change it. A change that would leave the company without an owner is refused.
    */
   async changeRole(actor: Principal, id: string, role: Role) {
-    if (id === actor.id) throw new ConflictException('You cannot change your own role');
+    if (id === actor.id)
+      throw new ConflictException('You cannot change your own role');
     return this.tenantDb.for(actor.tenantId).$transaction(async (tx) => {
-      const locked = await this.tenantDb.lockUsers(tx, actor.tenantId, [actor.id, id].sort());
+      const locked = await this.tenantDb.lockUsers(
+        tx,
+        actor.tenantId,
+        [actor.id, id].sort(),
+      );
       const target = locked.find((u) => u.id === id);
       if (!target) throw new NotFoundException();
-      if (locked.find((u) => u.id === actor.id)?.role !== 'owner') throw new ForbiddenException();
+      if (locked.find((u) => u.id === actor.id)?.role !== 'owner')
+        throw new ForbiddenException();
 
-      const updated = await tx.user.update({ where: { id }, data: { role }, select: memberFields });
+      const updated = await tx.user.update({
+        where: { id },
+        data: { role },
+        select: memberFields,
+      });
       if ((await tx.user.count({ where: { role: 'owner' } })) === 0) {
         throw new ConflictException('A company needs at least one owner');
       }
-      await this.audit.record(tx, actor, 'member.role_changed', id, { from: target.role, to: role });
+      await this.audit.record(tx, actor, 'member.role_changed', id, {
+        from: target.role,
+        to: role,
+      });
       return updated;
     });
   }

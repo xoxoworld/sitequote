@@ -11,7 +11,9 @@ describe('createTestApp', () => {
     vi.doMock('../../src/app.module.js', () => {
       throw new Error('app failed to start');
     });
-    await expect(createTestApp({ REDIS_URL: 'redis://overridden:1' })).rejects.toThrow();
+    await expect(
+      createTestApp({ REDIS_URL: 'redis://overridden:1' }),
+    ).rejects.toThrow();
     expect(process.env.REDIS_URL).toBe(before);
   });
 });

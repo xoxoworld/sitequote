@@ -14,12 +14,14 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const roles = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const roles = this.reflector.getAllAndOverride<Role[] | undefined>(
+      ROLES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     if (!roles) return true;
-    const user = context.switchToHttp().getRequest<{ user?: Principal | null }>().user;
+    const user = context
+      .switchToHttp()
+      .getRequest<{ user?: Principal | null }>().user;
     return !!user && roles.includes(user.role);
   }
 }

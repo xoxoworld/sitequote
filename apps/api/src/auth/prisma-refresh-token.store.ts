@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { AuthenticationStorage, type RefreshTokenRecord, type RefreshTokenStore } from '@nestjs/authentication';
+import {
+  AuthenticationStorage,
+  type RefreshTokenRecord,
+  type RefreshTokenStore,
+} from '@nestjs/authentication';
 import type { InputJsonValue } from '@prisma/client/runtime/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -31,7 +35,10 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
     const { claims, ...rest } = record;
     await this.prisma.refreshToken.create({
-      data: { ...rest, ...(claims === undefined ? {} : { claims: claims as InputJsonValue }) },
+      data: {
+        ...rest,
+        ...(claims === undefined ? {} : { claims: claims as InputJsonValue }),
+      },
     });
     // Families past their absolute lifetime can go; locked in id order like the revocations.
     await this.prisma.$executeRaw`
@@ -56,7 +63,11 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   }
 
   async isRefreshTokenFamilyRevoked(familyId: string): Promise<boolean> {
-    return (await this.prisma.refreshToken.count({ where: { familyId, revoked: true } })) > 0;
+    return (
+      (await this.prisma.refreshToken.count({
+        where: { familyId, revoked: true },
+      })) > 0
+    );
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
