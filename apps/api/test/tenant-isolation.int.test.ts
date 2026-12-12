@@ -19,6 +19,8 @@ describe('tenant isolation', () => {
   let b: Awaited<ReturnType<typeof companyWithMember>>;
   let bPendingInvitationId: string;
   let bRequestId: string;
+  let bQuoteId: string;
+  let bFreeRequestId: string;
 
   beforeAll(async () => {
     ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
@@ -45,6 +47,25 @@ describe('tenant isolation', () => {
       })
       .expect(201);
     bRequestId = req.body.id;
+    bQuoteId = (
+      await request(server)
+        .post(`/v1/quote-requests/${bRequestId}/quote`)
+        .set(bearer(b.owner.accessToken))
+        .expect(201)
+    ).body.id;
+    bFreeRequestId = (
+      await request(server)
+        .post('/v1/quote-requests')
+        .set(bearer(b.owner.accessToken))
+        .send({
+          customerName: 'B고객2',
+          customerPhone: '01000000000',
+          region: 'r',
+          category: 'c',
+          description: 'd',
+        })
+        .expect(201)
+    ).body.id;
   });
   afterAll(async () => {
     await app.close();
@@ -81,6 +102,29 @@ describe('tenant isolation', () => {
       'GET /quote-requests/:id',
       () => request(server).get(`/v1/quote-requests/${bRequestId}`).set(asA()),
     ],
+    [
+      'GET /quotes/:id',
+      () => request(server).get(`/v1/quotes/${bQuoteId}`).set(asA()),
+    ],
+    [
+      'GET /quotes/:id/versions/1',
+      () => request(server).get(`/v1/quotes/${bQuoteId}/versions/1`).set(asA()),
+    ],
+    [
+      'PUT /quotes/:id/versions/1/content',
+      () =>
+        request(server)
+          .put(`/v1/quotes/${bQuoteId}/versions/1/content`)
+          .set(asA())
+          .send({ validUntil: '2099-01-01', items: [] }),
+    ],
+    [
+      'POST /quote-requests/:id/quote',
+      () =>
+        request(server)
+          .post(`/v1/quote-requests/${bFreeRequestId}/quote`)
+          .set(asA()),
+    ],
   ])("%s on company B's id is 404", async (_name, call) => {
     await call().expect(404);
   });
@@ -89,6 +133,7 @@ describe('tenant isolation', () => {
     ['GET /members', '/v1/members', () => [b.owner.id, b.member.id]],
     ['GET /invitations', '/v1/invitations', () => [bPendingInvitationId]],
     ['GET /quote-requests', '/v1/quote-requests', () => [bRequestId]],
+    ['GET /quotes', '/v1/quotes', () => [bQuoteId]],
   ])('%s holds no company B rows', async (_name, path, bIds) => {
     const res = await request(server).get(path).set(asA()).expect(200);
     // Lists are either an array or a page: { items, nextCursor }.

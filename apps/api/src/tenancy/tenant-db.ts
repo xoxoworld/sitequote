@@ -89,6 +89,9 @@ const SCOPED_MODELS = [
   'invitation',
   'auditLog',
   'quoteRequest',
+  'quote',
+  'quoteVersion',
+  'quoteItem',
 ] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 
@@ -148,6 +151,26 @@ export class TenantDb {
       SELECT id, role FROM users
       WHERE tenant_id = ${tenantId}::uuid AND id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
       ORDER BY id FOR UPDATE`;
+  }
+
+  /**
+   * The next quote number in this company's year: one upsert that both creates the counter
+   * and increments it, so concurrent quotes queue on the counter row and never share a number.
+   */
+  async nextQuoteSequence(
+    tx: TenantTx,
+    tenantId: string,
+    year: number,
+  ): Promise<number> {
+    const raw = this.rawTx.get(tx);
+    if (!raw)
+      throw new Error('nextQuoteSequence needs a transaction from TenantDb');
+    const [row] = await raw.$queryRaw<{ last: number }[]>`
+      INSERT INTO quote_number_counters (tenant_id, year, last)
+      VALUES (${tenantId}::uuid, ${year}, 1)
+      ON CONFLICT (tenant_id, year) DO UPDATE SET last = quote_number_counters.last + 1
+      RETURNING last`;
+    return row!.last;
   }
 
   private extend(tenantId: string) {

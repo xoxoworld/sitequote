@@ -27,7 +27,12 @@ describe('money', () => {
   });
 
   it('empty list totals zero', () => {
-    expect(computeTotals([])).toEqual({ lines: [], subtotal: 0n, vat: 0n, total: 0n });
+    expect(computeTotals([])).toEqual({
+      lines: [],
+      subtotal: 0n,
+      vat: 0n,
+      total: 0n,
+    });
   });
 
   it('a total over one trillion throws', () => {

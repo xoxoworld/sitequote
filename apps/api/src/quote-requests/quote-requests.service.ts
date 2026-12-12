@@ -14,14 +14,16 @@ const requestFields = {
   description: true,
   source: true,
   createdAt: true,
+  quote: { select: { id: true } },
 } as const;
 
-type RequestRow = { id: string; createdAt: Date } & Record<string, unknown>;
-
-/** The quote made from this request; filled in once quotes exist (stage 3a, task 4). */
-const withQuoteId = <T extends RequestRow>(row: T) => ({
+/** The quote made from this request, or null. */
+const withQuoteId = <T extends { quote: { id: string } | null }>({
+  quote,
+  ...row
+}: T) => ({
   ...row,
-  quoteId: null as string | null,
+  quoteId: quote?.id ?? null,
 });
 
 @Injectable()
