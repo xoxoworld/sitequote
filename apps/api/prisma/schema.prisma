@@ -15,9 +15,10 @@ model Tenant {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  users       User[]
-  invitations Invitation[]
-  auditLogs   AuditLog[]
+  users         User[]
+  invitations   Invitation[]
+  auditLogs     AuditLog[]
+  quoteRequests QuoteRequest[]
 
   @@map("tenants")
 }
@@ -40,9 +41,10 @@ model User {
   role         Role
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  invitations Invitation[]
-  auditLogs   AuditLog[]
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  invitations   Invitation[]
+  auditLogs     AuditLog[]
+  quoteRequests QuoteRequest[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -102,4 +104,36 @@ model RefreshToken {
   @@index([userId])
   @@index([familyExpiresAt])
   @@map("refresh_tokens")
+}
+
+enum QuoteRequestSource {
+  staff
+  /// From a partner site through the integration API (stage 7).
+  integration
+
+  @@map("quote_request_source")
+}
+
+/// A customer's request for a quote. Fields match jayeon's inquiry form.
+model QuoteRequest {
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @map("tenant_id") @db.Uuid
+  customerName  String             @map("customer_name")
+  /// Digits only, e.g. 01012345678.
+  customerPhone String             @map("customer_phone")
+  /// Normalized; optional.
+  customerEmail String?            @map("customer_email")
+  region        String
+  category      String
+  description   String
+  source        QuoteRequestSource @default(staff)
+  createdById   String?            @map("created_by_id") @db.Uuid
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy User?  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("quote_requests")
 }

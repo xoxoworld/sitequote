@@ -18,6 +18,7 @@ describe('tenant isolation', () => {
   let a: Awaited<ReturnType<typeof companyWithMember>>;
   let b: Awaited<ReturnType<typeof companyWithMember>>;
   let bPendingInvitationId: string;
+  let bRequestId: string;
 
   beforeAll(async () => {
     ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
@@ -32,6 +33,18 @@ describe('tenant isolation', () => {
       .send({ email: 'pending.b@example.com', role: 'estimator' })
       .expect(201);
     bPendingInvitationId = inv.body.id;
+    const req = await request(server)
+      .post('/v1/quote-requests')
+      .set(bearer(b.owner.accessToken))
+      .send({
+        customerName: 'B고객',
+        customerPhone: '01000000000',
+        region: 'r',
+        category: 'c',
+        description: 'd',
+      })
+      .expect(201);
+    bRequestId = req.body.id;
   });
   afterAll(async () => {
     await app.close();
@@ -64,6 +77,10 @@ describe('tenant isolation', () => {
           .delete(`/v1/invitations/${bPendingInvitationId}`)
           .set(asA()),
     ],
+    [
+      'GET /quote-requests/:id',
+      () => request(server).get(`/v1/quote-requests/${bRequestId}`).set(asA()),
+    ],
   ])("%s on company B's id is 404", async (_name, call) => {
     await call().expect(404);
   });
@@ -71,9 +88,14 @@ describe('tenant isolation', () => {
   it.each([
     ['GET /members', '/v1/members', () => [b.owner.id, b.member.id]],
     ['GET /invitations', '/v1/invitations', () => [bPendingInvitationId]],
+    ['GET /quote-requests', '/v1/quote-requests', () => [bRequestId]],
   ])('%s holds no company B rows', async (_name, path, bIds) => {
     const res = await request(server).get(path).set(asA()).expect(200);
-    const ids = (res.body as { id: string }[]).map((r) => r.id);
+    // Lists are either an array or a page: { items, nextCursor }.
+    const rows = (Array.isArray(res.body) ? res.body : res.body.items) as {
+      id: string;
+    }[];
+    const ids = rows.map((r) => r.id);
     for (const id of bIds()) expect(ids).not.toContain(id);
   });
 

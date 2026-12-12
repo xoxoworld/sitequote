@@ -84,7 +84,12 @@ function scopeArgs(
 }
 
 /** Company-owned models. Each stage adds its models here and nowhere else. */
-const SCOPED_MODELS = ['user', 'invitation', 'auditLog'] as const;
+const SCOPED_MODELS = [
+  'user',
+  'invitation',
+  'auditLog',
+  'quoteRequest',
+] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 
 type Extended = ReturnType<TenantDb['extend']>;
