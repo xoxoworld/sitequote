@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ThrottlerGuard, ThrottlerModule, minutes, normalizeIp } from '@nestjs/throttler';
+import { accountEmail } from './auth/account-email.js';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
 import { ROOT_ENV_FILE } from './config/env-file.js';
@@ -31,6 +34,19 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
         refreshToken: { ttl: '14d', absoluteTtl: '30d' },
       }),
     }),
+    // In-memory counters: one API instance. Move to Redis storage before scaling out.
+    ThrottlerModule.forRoot([
+      // Per IP address, on every route.
+      { name: 'default', ttl: minutes(1), limit: 100 },
+      // Per account and IP, wherever the request body names an email.
+      {
+        name: 'account',
+        ttl: minutes(15),
+        limit: 5,
+        skipIf: (context) => !accountEmail(context.switchToHttp().getRequest()),
+        getTracker: (req) => `${accountEmail(req)}|${normalizeIp(req.ip)}`,
+      },
+    ]),
     PrismaModule,
     RedisModule,
     TenancyModule,
@@ -38,5 +54,6 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     AuthModule,
     MeModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
