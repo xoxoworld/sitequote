@@ -1,8 +1,13 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from './config/env.js';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 /** Shared by main.ts and tests, so tests run the same app as production. */
 export function configureApp(app: INestApplication): void {
+  const hops = app.get(ConfigService<Env, true>).get('TRUST_PROXY_HOPS', { infer: true });
+  // Exactly this many hops, never `true`: otherwise X-Forwarded-For could be spoofed.
+  if (hops > 0) app.getHttpAdapter().getInstance().set('trust proxy', hops);
   app.setGlobalPrefix('v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableShutdownHooks();

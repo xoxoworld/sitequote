@@ -15,10 +15,17 @@ describe('openapi and errors', () => {
   });
 
   it('serves an OpenAPI 3 document listing the health routes', async () => {
-    const res = await request(app.getHttpServer()).get('/docs-json').expect(200);
+    const res = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200);
     expect(res.body.openapi).toMatch(/^3\./);
-    expect(res.body.info).toMatchObject({ title: 'sitequote API', version: '0.1.0' });
-    expect(Object.keys(res.body.paths)).toEqual(expect.arrayContaining(['/v1/health/live', '/v1/health/ready']));
+    expect(res.body.info).toMatchObject({
+      title: 'sitequote API',
+      version: '0.1.0',
+    });
+    expect(Object.keys(res.body.paths)).toEqual(
+      expect.arrayContaining(['/v1/health/live', '/v1/health/ready']),
+    );
   });
 
   it('serves the Swagger UI at /docs', async () => {

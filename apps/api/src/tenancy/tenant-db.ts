@@ -23,13 +23,20 @@ const WHERE_OPERATIONS = new Set([
 const CREATE_OPERATIONS = new Set(['create', 'createMany', 'createManyAndReturn']);
 
 function withTenant(data: Args | undefined, tenantId: string): Args {
+  checkNoTenantRelation(data);
   if (data?.tenantId !== undefined && data.tenantId !== tenantId) {
     throw new Error(`Refusing to write a row for another tenant (${String(data.tenantId)})`);
   }
   return { ...data, tenantId };
 }
 
+/** A nested `tenant: { connect }` would set tenant_id past the scalar check. */
+function checkNoTenantRelation(data: Args | undefined): void {
+  if (data && 'tenant' in data) throw new Error('Refusing to write the tenant relation; the scope sets tenantId');
+}
+
 function checkNoTenantChange(data: Args | undefined, tenantId: string): void {
+  checkNoTenantRelation(data);
   if (data?.tenantId !== undefined && data.tenantId !== tenantId) {
     throw new Error('Refusing to move a row to another tenant');
   }

@@ -90,4 +90,19 @@ describe('members', () => {
     await setRole(owner.accessToken, member.id, 'manager').expect(200);
     await invite().expect(403);
   });
+
+  it('two owners demoting each other at once leave the company with an owner', async () => {
+    for (let run = 0; run < 5; run++) {
+      await resetDb();
+      resetThrottle(app);
+      const { owner, member } = await companyWithMember(server);
+      await setRole(owner.accessToken, member.id, 'owner').expect(200);
+      const results = await Promise.all([
+        setRole(owner.accessToken, member.id, 'estimator'),
+        setRole(member.accessToken, owner.id, 'estimator'),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+      expect(await prisma.user.count({ where: { role: 'owner' } })).toBe(1);
+    }
+  });
 });

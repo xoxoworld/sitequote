@@ -69,16 +69,14 @@ describe('TenantDb', () => {
   });
 
   it("deleteMany with no filter deletes only the given tenant's rows", async () => {
-    await tenantDb
-      .for(a.tenantId)
-      .auditLog.create({
-        data: {
-          tenantId: a.tenantId,
-          actorId: a.userId,
-          action: 't',
-          targetId: 'x',
-        },
-      });
+    await tenantDb.for(a.tenantId).auditLog.create({
+      data: {
+        tenantId: a.tenantId,
+        actorId: a.userId,
+        action: 't',
+        targetId: 'x',
+      },
+    });
     await prisma.auditLog.create({
       data: {
         tenantId: b.tenantId,
@@ -135,6 +133,36 @@ describe('TenantDb', () => {
           tokenHash: 'h',
           expiresAt: new Date(Date.now() + 1000),
         },
+      }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+  });
+
+  it('update cannot move a row to another tenant through the tenant relation', async () => {
+    await expect(
+      tenantDb.for(a.tenantId).user.update({
+        where: { id: a.userId },
+        data: { tenant: { connect: { id: b.tenantId } } },
+      }),
+    ).rejects.toThrow(/tenant/i);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: a.userId } }))
+        .tenantId,
+    ).toBe(a.tenantId);
+  });
+
+  it('the database refuses to move a user who has audit entries to another tenant', async () => {
+    await prisma.auditLog.create({
+      data: {
+        tenantId: a.tenantId,
+        actorId: a.userId,
+        action: 't',
+        targetId: 'x',
+      },
+    });
+    await expect(
+      prisma.user.update({
+        where: { id: a.userId },
+        data: { tenantId: b.tenantId },
       }),
     ).rejects.toMatchObject({ code: 'P2003' });
   });
