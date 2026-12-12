@@ -1,0 +1,122 @@
+.sheet {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.table th {
+  background: var(--paper);
+}
+
+.table td {
+  padding: 6px 8px;
+}
+
+.table td input {
+  padding: 6px 8px;
+}
+
+.colName {
+  width: 18%;
+}
+
+.colUnit {
+  width: 7%;
+}
+
+.colQty {
+  width: 9%;
+}
+
+.colPrice {
+  width: 13%;
+}
+
+.colAmount {
+  width: 14%;
+}
+
+.colTools {
+  width: 44px;
+}
+
+.amount {
+  padding-top: 12px !important;
+}
+
+.invalid {
+  border-color: var(--danger);
+}
+
+.cellError {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.remove {
+  padding: 2px 10px;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 20px 24px;
+  border-top: 1px solid var(--line);
+}
+
+.validity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
+.validity input {
+  width: auto;
+  color: var(--ink);
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: max-content 160px;
+  gap: 6px 24px;
+  margin: 0;
+}
+
+.totals dt {
+  color: var(--muted);
+}
+
+.totals dd {
+  margin: 0;
+}
+
+.grand {
+  font-size: var(--text-l);
+  font-weight: 700;
+  color: var(--ink) !important;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 24px 20px;
+}
+
+.actions p {
+  margin: 0;
+}
+
+.addRow {
+  margin: 0;
+  padding: 12px 8px 0;
+}
