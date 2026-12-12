@@ -17,3 +17,7 @@ apps/api/src/generated
 
 # plan workspaces
 .superpowers/
+
+# e2e sign-in state (fresh per run)
+apps/web/e2e/.auth/
+apps/web/e2e/.auth-users.json

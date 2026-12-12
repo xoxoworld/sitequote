@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRow, toPayload, type Row } from "./items-form";
+import { parseRow, rowFromItem, toPayload, type Row } from "./items-form";
 
 const row = (over: Partial<Row> = {}): Row => ({
   name: "타일",
@@ -59,5 +59,11 @@ describe("items form", () => {
         ],
       },
     });
+  });
+
+  it("a saved item opens with its unit price grouped", () => {
+    const row = rowFromItem({ position: 1, name: "철거", spec: null, unit: "식", quantity: "1", unitPrice: 1200000, amount: 1200000, note: null });
+    expect(row).toEqual({ name: "철거", spec: "", unit: "식", quantity: "1", unitPrice: "1,200,000", note: "" });
+    expect(parseRow(row).item?.unitPrice).toBe(1200000);
   });
 });

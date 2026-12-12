@@ -85,7 +85,7 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
 
       <div className={styles.review}>
         <ReviewActions
-          key={`${versionNo}-${version.status}`}
+          key={versionNo}
           quoteId={id}
           versionNo={versionNo}
           allowed={version.allowedActions}

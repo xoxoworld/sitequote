@@ -1,4 +1,4 @@
-import { MAX_UNIT_PRICE, type SaveContentBody } from "@sitequote/shared";
+import { MAX_UNIT_PRICE, type ItemView, type SaveContentBody } from "@sitequote/shared";
 
 /** One editor row, exactly as typed. */
 export type Row = { name: string; spec: string; unit: string; quantity: string; unitPrice: string; note: string };
@@ -8,6 +8,18 @@ type Item = SaveContentBody["items"][number];
 const QUANTITY = /^\d{1,9}(\.\d{1,3})?$/;
 
 export const emptyRow = (): Row => ({ name: "", spec: "", unit: "", quantity: "", unitPrice: "", note: "" });
+
+/** A saved item as editor text; the unit price grouped as people type it. */
+export function rowFromItem(item: ItemView): Row {
+  return {
+    name: item.name,
+    spec: item.spec ?? "",
+    unit: item.unit,
+    quantity: item.quantity,
+    unitPrice: item.unitPrice.toLocaleString("ko-KR"),
+    note: item.note ?? "",
+  };
+}
 
 export function isBlank(row: Row): boolean {
   return Object.values(row).every((v) => v.trim() === "");

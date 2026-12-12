@@ -4,17 +4,8 @@ import { computeTotals, type ItemView } from "@sitequote/shared";
 import { useState, useTransition } from "react";
 import { saveContent } from "@/app/(staff)/quotes/[id]/actions";
 import { formatWon } from "@/lib/format";
-import { emptyRow, isBlank, parseRow, toPayload, type Row, type RowErrors } from "@/lib/items-form";
+import { emptyRow, isBlank, parseRow, rowFromItem, toPayload, type Row, type RowErrors } from "@/lib/items-form";
 import styles from "./Items.module.css";
-
-const toRow = (i: ItemView): Row => ({
-  name: i.name,
-  spec: i.spec ?? "",
-  unit: i.unit,
-  quantity: i.quantity,
-  unitPrice: String(i.unitPrice),
-  note: i.note ?? "",
-});
 
 /** Totals as the server will compute them, or null while any row is incomplete or over the cap. */
 function previewTotals(rows: Row[]) {
@@ -28,7 +19,7 @@ function previewTotals(rows: Row[]) {
 }
 
 export function ItemsEditor(props: { quoteId: string; versionNo: number; items: ItemView[]; validUntil: string }) {
-  const [rows, setRows] = useState<Row[]>(() => [...props.items.map(toRow), emptyRow()]);
+  const [rows, setRows] = useState<Row[]>(() => [...props.items.map(rowFromItem), emptyRow()]);
   const [validUntil, setValidUntil] = useState(props.validUntil);
   const [rowErrors, setRowErrors] = useState<Record<number, RowErrors>>({});
   const [message, setMessage] = useState<string | null>(null);
