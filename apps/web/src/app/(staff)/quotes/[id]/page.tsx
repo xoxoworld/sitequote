@@ -5,6 +5,7 @@ import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
 import { ItemsTable } from "@/components/ItemsTable";
 import { ReviewActions } from "@/components/ReviewActions";
+import { UnsavedChangesProvider } from "@/components/UnsavedChanges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusTrack } from "@/components/StatusTrack";
 import { apiOrRedirect } from "@/lib/api";
@@ -71,6 +72,7 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
         작성 {version.author.name}
       </p>
 
+      <UnsavedChangesProvider key={versionNo}>
       {version.allowedActions.includes("edit") ? (
         <ItemsEditor
           key={`${id}-${versionNo}-${version.history.length}`}
@@ -92,6 +94,7 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
           canStartNewVersion={quote.canStartNewVersion && version.status === "ready_to_send"}
         />
       </div>
+      </UnsavedChangesProvider>
 
       <section className={styles.history}>
         <h2>이력</h2>

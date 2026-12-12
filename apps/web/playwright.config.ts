@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const CI = !!process.env.CI;
+const WEB_PROXY_SECRET = process.env.WEB_PROXY_SECRET ?? "e2e-web-proxy-secret-of-32-characters";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -30,7 +31,7 @@ export default defineConfig({
       command: "npm run start:prod -w apps/api",
       cwd: "../..",
       url: "http://localhost:4000/v1/health/ready",
-      env: { PORT: "4000", SIGNUP_ENABLED: "true" },
+      env: { PORT: "4000", SIGNUP_ENABLED: "true", WEB_PROXY_SECRET },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },
@@ -38,7 +39,7 @@ export default defineConfig({
       command: "npm run start -w apps/web",
       cwd: "../..",
       url: "http://localhost:3000/login",
-      env: { API_URL: "http://localhost:4000" },
+      env: { API_URL: "http://localhost:4000", WEB_PROXY_SECRET },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { clientIpFrom, forwardingHeaders } from "./lib/client-ip";
 import { needsRefresh, refreshSession } from "./lib/refresh";
 import { ACCESS_COOKIE, clearSession, REFRESH_COOKIE, setSession } from "./lib/session";
 
@@ -17,7 +18,7 @@ export async function proxy(request: NextRequest) {
   // refresh token, which the API treats as reuse and revokes the whole session.
   if (request.headers.get("next-router-prefetch")) return NextResponse.next();
 
-  const pair = await refreshSession(refreshToken);
+  const pair = await refreshSession(refreshToken, forwardingHeaders(clientIpFrom(request.headers)));
   if (!pair) return toLogin(request);
 
   request.cookies.set(ACCESS_COOKIE, pair.accessToken);

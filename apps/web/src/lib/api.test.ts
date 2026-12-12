@@ -32,4 +32,17 @@ describe("api", () => {
     expect(new Headers(init.headers).get("authorization")).toBeNull();
     expect(new Headers(init.headers).get("content-type")).toBe("application/json");
   });
+
+  it("sends the forwarding headers it is given", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({}));
+    const api = createApi({
+      baseUrl: "http://api.test",
+      token: async () => undefined,
+      forward: async () => ({ "x-sitequote-client-ip": "203.0.113.9" }),
+      fetchImpl,
+    });
+    await api("GET", "/me");
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get("x-sitequote-client-ip")).toBe("203.0.113.9");
+  });
 });

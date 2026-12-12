@@ -60,6 +60,28 @@ test.describe("as the estimator", () => {
   });
 });
 
+test.describe("unsaved rows", () => {
+  test.use({ storageState: estimator });
+
+  test("승인 요청 waits until typed rows are saved", async ({ page }) => {
+    const quoteId = await quoteInReview(`미저장${Date.now()}`, false);
+    await page.goto(`/quotes/${quoteId}`);
+    const submit = page.getByRole("button", { name: "승인 요청" });
+    await expect(submit).toBeEnabled();
+
+    await page.getByLabel("1행 수량").fill("9");
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText("저장하지 않은 변경이 있습니다. 저장한 뒤 승인 요청하세요.")).toBeVisible();
+
+    await page.getByRole("button", { name: "저장" }).click();
+    await expect(page.getByText("저장했습니다.")).toBeVisible();
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(station(page)).toHaveText("내부검토");
+    await expect(page.getByRole("cell", { name: "9", exact: true })).toBeVisible();
+  });
+});
+
 test.describe("as the manager", () => {
   test.use({ storageState: manager });
 

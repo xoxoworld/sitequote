@@ -2,6 +2,7 @@ import { ROLE_LABELS } from "@sitequote/shared";
 import { Suspense } from "react";
 import { NavLinks, NavList } from "@/components/NavLinks";
 import headerStyles from "@/components/StaffHeader.module.css";
+import { SubmitButton } from "@/components/SubmitButton";
 import { getMe } from "@/lib/me";
 import { signOut } from "../login/actions";
 import styles from "./staff.module.css";
@@ -40,9 +41,7 @@ async function User() {
         {me.name} <span className="muted">{ROLE_LABELS[me.role]}</span>
       </span>
       <form action={signOut}>
-        <button type="submit" className={`button-quiet ${headerStyles.signOut}`}>
-          로그아웃
-        </button>
+        <SubmitButton className={`button-quiet ${headerStyles.signOut}`}>로그아웃</SubmitButton>
       </form>
     </div>
   );

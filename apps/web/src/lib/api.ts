@@ -1,7 +1,8 @@
 import "server-only";
 import { API_PREFIX } from "@sitequote/shared";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { clientIpFrom, forwardingHeaders } from "./client-ip";
 import { apiUrl } from "./server-env";
 import { ACCESS_COOKIE } from "./session";
 
@@ -12,11 +13,13 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export function createApi(deps: {
   baseUrl: string;
   token: () => Promise<string | undefined>;
+  /** Headers naming the person's address for the API's rate limits (see client-ip.ts). */
+  forward?: () => Promise<Record<string, string>>;
   fetchImpl?: typeof fetch;
 }) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   return async function call<T>(method: Method, path: string, body?: unknown): Promise<ApiResult<T>> {
-    const headers = new Headers();
+    const headers = new Headers(deps.forward ? await deps.forward() : undefined);
     const token = await deps.token();
     if (token) headers.set("authorization", `Bearer ${token}`);
     if (body !== undefined) headers.set("content-type", "application/json");
@@ -48,7 +51,12 @@ export function createApi(deps: {
  */
 export async function api<T>(method: Method, path: string, body?: unknown): Promise<ApiResult<T>> {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
-  return createApi({ baseUrl: apiUrl(), token: async () => token })<T>(method, path, body);
+  return createApi({ baseUrl: apiUrl(), token: async () => token, forward: requestForwarding })<T>(method, path, body);
+}
+
+/** Forwarding headers for the browser request being handled now. */
+export async function requestForwarding(): Promise<Record<string, string>> {
+  return forwardingHeaders(clientIpFrom(await headers()));
 }
 
 /** For page reads: 401 → sign-in, 404 → not-found page, anything else is an error. */

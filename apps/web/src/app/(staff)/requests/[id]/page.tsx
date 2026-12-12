@@ -1,6 +1,7 @@
 import type { QuoteRequestView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { SubmitButton } from "@/components/SubmitButton";
 import { apiOrRedirect } from "@/lib/api";
 import { formatDate, formatPhone } from "@/lib/format";
 import listStyles from "../../list.module.css";
@@ -31,7 +32,7 @@ async function RequestDetail({ params }: Pick<PageProps<"/requests/[id]">, "para
           </Link>
         ) : (
           <form action={createQuote.bind(null, r.id)}>
-            <button type="submit">견적서 만들기</button>
+            <SubmitButton pendingText="만드는 중…">견적서 만들기</SubmitButton>
           </form>
         )}
       </div>

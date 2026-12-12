@@ -4,6 +4,7 @@ import type { VersionAction } from "@sitequote/shared";
 import { useState, useTransition } from "react";
 import { moveVersion, startNewVersion } from "@/app/(staff)/quotes/[id]/actions";
 import styles from "./ReviewActions.module.css";
+import { useUnsavedChanges } from "./UnsavedChanges";
 
 /** Exactly the buttons the API allows this person on this version. */
 export function ReviewActions(props: {
@@ -16,6 +17,7 @@ export function ReviewActions(props: {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [pending, startTransition] = useTransition();
+  const { unsaved } = useUnsavedChanges();
 
   const run = (fn: () => Promise<string | null>) =>
     startTransition(async () => {
@@ -35,7 +37,7 @@ export function ReviewActions(props: {
     <div className={styles.bar}>
       <div className={styles.buttons}>
         {can("submit") && (
-          <button type="button" disabled={pending} onClick={() => move("submit")}>
+          <button type="button" disabled={pending || unsaved} onClick={() => move("submit")}>
             승인 요청
           </button>
         )}
@@ -77,6 +79,7 @@ export function ReviewActions(props: {
           </div>
         </form>
       )}
+      {can("submit") && unsaved && <p className="muted">저장하지 않은 변경이 있습니다. 저장한 뒤 승인 요청하세요.</p>}
       <p role="status" className="error">
         {message}
       </p>

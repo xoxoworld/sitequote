@@ -1,11 +1,12 @@
 "use client";
 
 import { computeTotals, type ItemView } from "@sitequote/shared";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { saveContent } from "@/app/(staff)/quotes/[id]/actions";
 import { formatWon } from "@/lib/format";
 import { emptyRow, isBlank, parseRow, rowFromItem, toPayload, type Row, type RowErrors } from "@/lib/items-form";
 import styles from "./Items.module.css";
+import { useUnsavedChanges } from "./UnsavedChanges";
 
 /** Totals as the server will compute them, or null while any row is incomplete or over the cap. */
 function previewTotals(rows: Row[]) {
@@ -25,9 +26,16 @@ export function ItemsEditor(props: { quoteId: string; versionNo: number; items: 
   const [message, setMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const { setUnsaved } = useUnsavedChanges();
+  // A remount starts again from the saved rows; leaving (no longer editable) drops the edits.
+  useEffect(() => () => setUnsaved(false), [setUnsaved]);
+  const changed = () => {
+    setSaved(false);
+    setUnsaved(true);
+  };
 
   const update = (i: number, key: keyof Row, value: string) => {
-    setSaved(false);
+    changed();
     setRows((prev) => {
       const next = prev.map((r, n) => (n === i ? { ...r, [key]: value } : r));
       // Typing into the last row opens a fresh one below it.
@@ -35,7 +43,7 @@ export function ItemsEditor(props: { quoteId: string; versionNo: number; items: 
     });
   };
   const remove = (i: number) => {
-    setSaved(false);
+    changed();
     setRows((prev) => (prev.length === 1 ? [emptyRow()] : prev.filter((_, n) => n !== i)));
     setRowErrors({});
   };
@@ -64,6 +72,7 @@ export function ItemsEditor(props: { quoteId: string; versionNo: number; items: 
       const error = await saveContent(props.quoteId, props.versionNo, body);
       setMessage(error);
       setSaved(error === null);
+      if (error === null) setUnsaved(false);
     });
   };
 
@@ -132,7 +141,7 @@ export function ItemsEditor(props: { quoteId: string; versionNo: number; items: 
       <div className={styles.footer}>
         <label className={styles.validity}>
           <span>유효기한</span>
-          <input type="date" value={validUntil} onChange={(e) => { setSaved(false); setValidUntil(e.target.value); }} required />
+          <input type="date" value={validUntil} onChange={(e) => { changed(); setValidUntil(e.target.value); }} required />
         </label>
         <Totals totals={totals} />
       </div>

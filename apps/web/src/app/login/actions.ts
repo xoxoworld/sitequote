@@ -2,13 +2,13 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createApi } from "@/lib/api";
+import { createApi, requestForwarding } from "@/lib/api";
 import type { TokenPair } from "@/lib/refresh";
 import { safeNext } from "@/lib/safe-next";
 import { apiUrl } from "@/lib/server-env";
 import { clearSession, REFRESH_COOKIE, setSession } from "@/lib/session";
 
-const anonymous = () => createApi({ baseUrl: apiUrl(), token: async () => undefined });
+const anonymous = () => createApi({ baseUrl: apiUrl(), token: async () => undefined, forward: requestForwarding });
 
 /** Returns an error message for the form, or redirects on success. */
 export async function signIn(_prev: string | null, form: FormData): Promise<string | null> {

@@ -81,4 +81,17 @@ describe('parseEnv', () => {
       /TRUST_PROXY_HOPS/,
     );
   });
+
+  it('WEB_PROXY_SECRET is optional', () => {
+    expect(parseEnv(valid()).WEB_PROXY_SECRET).toBeUndefined();
+    expect(
+      parseEnv(valid({ WEB_PROXY_SECRET: 's'.repeat(32) })).WEB_PROXY_SECRET,
+    ).toBe('s'.repeat(32));
+  });
+
+  it('WEB_PROXY_SECRET shorter than 32 characters is rejected', () => {
+    expect(() => parseEnv(valid({ WEB_PROXY_SECRET: 'short' }))).toThrow(
+      /WEB_PROXY_SECRET/,
+    );
+  });
 });

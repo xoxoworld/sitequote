@@ -1,13 +1,9 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import {
-  ThrottlerGuard,
-  ThrottlerModule,
-  minutes,
-  normalizeIp,
-} from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule, minutes } from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module.js';
+import { clientIp } from './common/client-ip.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
 import { accountEmail } from './auth/account-email.js';
 import { AuthenticationModule } from '@nestjs/authentication';
@@ -45,18 +41,29 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
       }),
     }),
     // In-memory counters: one API instance. Move to Redis storage before scaling out.
-    ThrottlerModule.forRoot([
-      // Per IP address, on every route.
-      { name: 'default', ttl: minutes(1), limit: 100 },
-      // Per account and IP, wherever the request body names an email.
-      {
-        name: 'account',
-        ttl: minutes(15),
-        limit: 5,
-        skipIf: (context) => !accountEmail(context.switchToHttp().getRequest()),
-        getTracker: (req) => `${accountEmail(req)}|${normalizeIp(req.ip)}`,
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => {
+        const secret = config.get('WEB_PROXY_SECRET', { infer: true });
+        return {
+          throttlers: [
+            // Per client IP, on every route.
+            { name: 'default', ttl: minutes(1), limit: 100 },
+            // Per account and client IP, wherever the request body names an email.
+            {
+              name: 'account',
+              ttl: minutes(15),
+              limit: 5,
+              skipIf: (context) =>
+                !accountEmail(context.switchToHttp().getRequest()),
+              getTracker: (req) =>
+                `${accountEmail(req)}|${clientIp(req, secret)}`,
+            },
+          ],
+          getTracker: (req) => clientIp(req, secret),
+        };
       },
-    ]),
+    }),
     PrismaModule,
     RedisModule,
     TenancyModule,
