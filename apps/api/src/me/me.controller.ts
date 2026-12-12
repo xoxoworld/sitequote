@@ -1,3 +1,4 @@
+import type { MeView } from '@sitequote/shared';
 import { Controller, Get, NotFoundException } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
@@ -9,7 +10,7 @@ export class MeController {
 
   /** The signed-in staff member and their company. */
   @Get()
-  async me(@CurrentUser() user: Principal) {
+  async me(@CurrentUser() user: Principal): Promise<MeView> {
     const company = await this.prisma.tenant.findUnique({
       where: { id: user.tenantId },
       select: { id: true, name: true },

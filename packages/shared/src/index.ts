@@ -1,6 +1,3 @@
-// Single entry with no relative imports: consumers (Next/Turbopack, tsc nodenext) resolve
-// relative specifiers differently, so keep this file self-contained until a split is needed.
-
 /** Every API route lives under this prefix. */
 export const API_PREFIX = '/v1';
 
@@ -12,3 +9,7 @@ export type ApiReadiness = {
   database: DependencyStatus | 'unknown';
   redis: DependencyStatus | 'unknown';
 };
+
+export * from './vocabulary.js';
+export * from './money.js';
+export type * from './api-types.js';

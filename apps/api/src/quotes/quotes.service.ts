@@ -10,7 +10,15 @@ import { isUniqueViolation } from '../auth/auth.service.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { computeTotals, MoneyError } from './money.js';
+import {
+  computeTotals,
+  MoneyError,
+  type Page,
+  type QuoteDetail,
+  type QuoteListItem,
+  type VersionSummary,
+  type VersionView,
+} from '@sitequote/shared';
 import {
   addDays,
   formatQuoteNumber,
@@ -37,7 +45,10 @@ export class QuotesService {
   constructor(private readonly tenantDb: TenantDb) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
-  async createFromRequest(actor: Principal, requestId: string) {
+  async createFromRequest(
+    actor: Principal,
+    requestId: string,
+  ): Promise<{ id: string; number: string; versions: VersionSummary<Date>[] }> {
     const db = this.tenantDb.for(actor.tenantId);
     const now = new Date();
     try {
@@ -84,7 +95,11 @@ export class QuotesService {
     }
   }
 
-  async list(actor: Principal, rawCursor: string | undefined, limit: number) {
+  async list(
+    actor: Principal,
+    rawCursor: string | undefined,
+    limit: number,
+  ): Promise<Page<QuoteListItem<Date>>> {
     const cursor =
       rawCursor === undefined ? undefined : decodeCursor(rawCursor);
     const rows = await this.tenantDb.for(actor.tenantId).quote.findMany({
@@ -124,7 +139,7 @@ export class QuotesService {
     };
   }
 
-  async get(actor: Principal, id: string) {
+  async get(actor: Principal, id: string): Promise<QuoteDetail<Date>> {
     const quote = await this.tenantDb.for(actor.tenantId).quote.findUnique({
       where: { id },
       select: {
@@ -148,7 +163,11 @@ export class QuotesService {
     return { ...quote, versions: quote.versions.map(versionSummary) };
   }
 
-  async getVersion(actor: Principal, quoteId: string, versionNo: number) {
+  async getVersion(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<VersionView<Date>> {
     return this.readVersion(
       this.tenantDb.for(actor.tenantId),
       quoteId,
@@ -165,7 +184,7 @@ export class QuotesService {
     quoteId: string,
     versionNo: number,
     dto: SaveContentDto,
-  ) {
+  ): Promise<VersionView<Date>> {
     const today = seoulDate(new Date());
     if (!isCalendarDate(dto.validUntil) || dto.validUntil < today) {
       throw new BadRequestException(`validUntil must be a date from ${today}`);
@@ -222,7 +241,7 @@ export class QuotesService {
     versionNo: number,
     action: Exclude<QuoteAction, 'supersede'>,
     reason?: string,
-  ) {
+  ): Promise<VersionSummary<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
     return db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
@@ -267,7 +286,10 @@ export class QuotesService {
    * transition table, and opens the copy as the caller's draft. Only while the live version is
    * ready_to_send; the partial unique index quote_versions_one_live backs the rule.
    */
-  async newVersion(actor: Principal, quoteId: string) {
+  async newVersion(
+    actor: Principal,
+    quoteId: string,
+  ): Promise<VersionView<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
     let versionNo: number;
     try {

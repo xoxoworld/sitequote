@@ -1,3 +1,4 @@
+import { API_PREFIX } from '@sitequote/shared';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from './config/env.js';
@@ -10,7 +11,7 @@ export function configureApp(app: INestApplication): void {
     .get('TRUST_PROXY_HOPS', { infer: true });
   // Exactly this many hops, never `true`: otherwise X-Forwarded-For could be spoofed.
   if (hops > 0) app.getHttpAdapter().getInstance().set('trust proxy', hops);
-  app.setGlobalPrefix('v1');
+  app.setGlobalPrefix(API_PREFIX.slice(1));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
