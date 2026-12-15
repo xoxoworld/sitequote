@@ -5,6 +5,7 @@ const base = {
   REDIS_URL: 'redis://h:6379',
   PORT: '4000',
   JWT_SECRET: 'x'.repeat(32),
+  LINK_SECRET: 'l'.repeat(32),
 };
 const valid = (overrides: Record<string, string | undefined> = {}) => ({
   ...base,
@@ -21,6 +22,11 @@ describe('parseEnv', () => {
       JWT_SECRET: 'x'.repeat(32),
       SIGNUP_ENABLED: false,
       TRUST_PROXY_HOPS: 0,
+      LINK_SECRET: 'l'.repeat(32),
+      PUBLIC_WEB_URL: 'http://localhost:3000',
+      MAIL_DRIVER: 'log',
+      WORKER_ENABLED: true,
+      QUEUE_PREFIX: 'sitequote',
     });
   });
 
@@ -92,6 +98,47 @@ describe('parseEnv', () => {
   it('WEB_PROXY_SECRET shorter than 32 characters is rejected', () => {
     expect(() => parseEnv(valid({ WEB_PROXY_SECRET: 'short' }))).toThrow(
       /WEB_PROXY_SECRET/,
+    );
+  });
+
+  it('LINK_SECRET is required and at least 32 characters', () => {
+    expect(() => parseEnv(valid({ LINK_SECRET: undefined }))).toThrow(
+      /LINK_SECRET/,
+    );
+    expect(() => parseEnv(valid({ LINK_SECRET: 'short' }))).toThrow(
+      /LINK_SECRET/,
+    );
+  });
+
+  it('MAIL_DRIVER resend needs RESEND_API_KEY and MAIL_FROM', () => {
+    expect(() => parseEnv(valid({ MAIL_DRIVER: 'resend' }))).toThrow(
+      /RESEND_API_KEY/,
+    );
+    expect(() =>
+      parseEnv(valid({ MAIL_DRIVER: 'resend', RESEND_API_KEY: 're_x' })),
+    ).toThrow(/MAIL_FROM/);
+    const env = parseEnv(
+      valid({
+        MAIL_DRIVER: 'resend',
+        RESEND_API_KEY: 're_x',
+        MAIL_FROM: 'a <a@b.kr>',
+      }),
+    );
+    expect(env.MAIL_DRIVER).toBe('resend');
+  });
+
+  it('WORKER_ENABLED=false turns the worker off', () => {
+    expect(parseEnv(valid({ WORKER_ENABLED: 'false' })).WORKER_ENABLED).toBe(
+      false,
+    );
+  });
+
+  it('PUBLIC_WEB_URL must be an http(s) URL without a trailing slash', () => {
+    expect(() => parseEnv(valid({ PUBLIC_WEB_URL: 'ftp://x' }))).toThrow(
+      /PUBLIC_WEB_URL/,
+    );
+    expect(() => parseEnv(valid({ PUBLIC_WEB_URL: 'https://x.kr/' }))).toThrow(
+      /PUBLIC_WEB_URL/,
     );
   });
 });

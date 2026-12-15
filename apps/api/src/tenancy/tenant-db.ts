@@ -93,6 +93,9 @@ const SCOPED_MODELS = [
   'quoteVersion',
   'quoteItem',
   'quoteTransition',
+  'customerLink',
+  'outboxMessage',
+  'quoteSnapshot',
 ] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 
