@@ -13,6 +13,7 @@ import { parseEnv, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
 import { MeModule } from './me/me.module.js';
+import { OutboxModule } from './outbox/outbox.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
@@ -75,6 +76,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     MembersModule,
     QuoteRequestsModule,
     QuotesModule,
+    OutboxModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
