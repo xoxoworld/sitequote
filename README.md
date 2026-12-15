@@ -17,6 +17,8 @@ npm run dev:web       # http://localhost:3000
 
 테스트: `npm run test:unit`, `npm run test:int`(실제 Postgres · Redis, 테스트 전용 DB `sitequote_test`에 자동으로 마이그레이션).
 
+> 웹 화면은 `apps/web/.env.local`에 `API_URL=http://localhost:4000`을 넣고 `npm run dev:web`으로 띄웁니다(서버에서만 읽는 값, 예시는 `apps/web/.env.example`).
+
 ## 인증 · 회사 · 역할 (2단계)
 
 모든 경로는 `/v1` 아래에 있고, 표시한 공개 경로 말고는 로그인이 필요합니다.
@@ -65,3 +67,17 @@ draft ──submit──▶ in_review ──approve──▶ ready_to_send ─�
 - **승인:** 작성자는 자기 판을 승인 · 반려할 수 없습니다. 승인할 사람이 대표 한 명뿐인 회사만 대표가 자기 판을 승인할 수 있고, 이력에 `selfApproved`로 남습니다.
 - **동시 처리:** 상태 변경은 "지금 상태가 X일 때만" 바꾸는 한 번의 조건부 갱신이라, 두 사람이 동시에 승인하면 한 명만 성공하고 다른 한 명은 409 `Already handled`를 받습니다. 견적마다 살아 있는 판(draft · in_review · ready_to_send · sent)은 DB의 부분 유일 인덱스로 하나만 허용합니다.
 - **직접 해 보기:** http://localhost:4000/docs 에서 문의 등록 → 견적 생성 → 항목 저장 → (견적 담당) 승인 요청 → (매니저) 승인 → 새 판.
+
+## 직원 화면 (3단계)
+
+견적 요청을 등록하고, 견적서를 작성해 내부 승인까지 받는 웹 화면입니다.
+
+![견적 요청 목록](docs/screenshots/requests.png)
+
+![견적서 작성: 항목을 입력하면 공급가액 · 부가세 · 합계가 바로 계산됩니다](docs/screenshots/quote-editor.png)
+
+- **실행:** `apps/web/.env.local`에 `API_URL=http://localhost:4000`을 넣고 `npm run dev:api`와 `npm run dev:web`을 띄운 뒤 http://localhost:3000 에서 로그인합니다.
+- **화면:** 견적 요청 목록 · 등록 · 상세, 견적서 목록, 견적서(판 탭, 진행 상태선, 항목 편집 또는 읽기 전용 표, 승인 요청 · 승인 · 반려 · 새 버전 만들기, 이력). 버튼은 API가 그 사람에게 허용한 동작(`allowedActions`)만 보입니다.
+- **로그인 방식:** 토큰은 브라우저 JavaScript가 읽을 수 없는 httpOnly 쿠키(`sq_access` 15분, `sq_refresh` 14일)에만 둡니다. 액세스 토큰이 1분 안에 만료되면 Next.js 프록시가 요청을 처리하기 전에 갱신합니다.
+- **동시 처리:** 다른 사람이 먼저 승인한 판을 승인하면 "다른 사람이 먼저 처리했습니다"를 보여 주고 화면을 현재 상태로 새로 고칩니다.
+- **E2E 테스트:** `npm run test:e2e -w apps/web` (Playwright). 3000 · 4000 포트에 이미 떠 있는 서버를 쓰고, 없으면 빌드된 API와 웹을 직접 띄웁니다(먼저 `npm run build`). 실행할 때마다 API로 새 회사(대표 · 팀장 · 견적 담당)를 가입시키는데, 가입은 IP당 시간당 10번까지라 연달아 10번 넘게 돌리면 잠시 기다려야 합니다. 내려받은 Chromium이 막힌 PC에서는 `PW_CHANNEL=chrome`으로 설치된 Chrome을 씁니다.

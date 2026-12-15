@@ -1,0 +1,47 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const CI = !!process.env.CI;
+const WEB_PROXY_SECRET = process.env.WEB_PROXY_SECRET ?? "e2e-web-proxy-secret-of-32-characters";
+
+export default defineConfig({
+  testDir: "./e2e",
+  globalSetup: "./e2e/global-setup.ts",
+  // The specs share one company; each test makes its own request and quote.
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: CI,
+  retries: 0,
+  reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: {
+    baseURL: "http://localhost:3000",
+    viewport: { width: 1280, height: 800 },
+    locale: "ko-KR",
+    timezoneId: "Asia/Seoul",
+    trace: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "chromium",
+      // PW_CHANNEL=chrome runs the installed Chrome (for machines that block the downloaded browser).
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, channel: process.env.PW_CHANNEL },
+    },
+  ],
+  webServer: [
+    {
+      command: "npm run start:prod -w apps/api",
+      cwd: "../..",
+      url: "http://localhost:4000/v1/health/ready",
+      env: { PORT: "4000", SIGNUP_ENABLED: "true", WEB_PROXY_SECRET },
+      reuseExistingServer: !CI,
+      timeout: 60_000,
+    },
+    {
+      command: "npm run start -w apps/web",
+      cwd: "../..",
+      url: "http://localhost:3000/login",
+      env: { API_URL: "http://localhost:4000", WEB_PROXY_SECRET },
+      reuseExistingServer: !CI,
+      timeout: 60_000,
+    },
+  ],
+});

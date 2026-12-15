@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -11,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
+import { VersionNoPipe } from '../common/version-no.pipe.js';
 import { PageQueryDto } from '../common/page-query.dto.js';
 import { RejectDto, SaveContentDto } from './quotes.dto.js';
 import { QuotesService } from './quotes.service.js';
@@ -43,7 +43,7 @@ export class QuotesController {
   getVersion(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
   ) {
     return this.quotes.getVersion(actor, id, no);
   }
@@ -53,7 +53,7 @@ export class QuotesController {
   saveContent(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
     @Body() body: SaveContentDto,
   ) {
     return this.quotes.saveContent(actor, id, no, body);
@@ -73,7 +73,7 @@ export class QuotesController {
   submit(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
   ) {
     return this.quotes.transition(actor, id, no, 'submit');
   }
@@ -83,7 +83,7 @@ export class QuotesController {
   approve(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
   ) {
     return this.quotes.transition(actor, id, no, 'approve');
   }
@@ -93,7 +93,7 @@ export class QuotesController {
   reject(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
     @Body() body: RejectDto,
   ) {
     return this.quotes.transition(actor, id, no, 'reject', body.reason);

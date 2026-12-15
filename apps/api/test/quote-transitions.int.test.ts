@@ -164,4 +164,20 @@ describe('quote transitions', () => {
     const res = await act(accessToken, quoteId, 'submit').expect(409);
     expect(res.body.message).toBe('Add at least one item before submitting');
   });
+
+  it('an empty draft cannot be submitted, and the failed submit leaves it a draft with no history row', async () => {
+    const { accessToken } = await signUp(server);
+    const quoteId = await createQuote(server, accessToken);
+    await saveContent(server, accessToken, quoteId, 1, {
+      validUntil: inDays(14),
+      items: ITEMS,
+    }).expect(200);
+    await prisma.quoteItem.deleteMany();
+    const res = await act(accessToken, quoteId, 'submit').expect(409);
+    expect(res.body.message).toBe('Add at least one item before submitting');
+    expect((await prisma.quoteVersion.findFirstOrThrow()).status).toBe('draft');
+    expect(
+      await prisma.quoteTransition.count({ where: { action: 'submit' } }),
+    ).toBe(0);
+  });
 });

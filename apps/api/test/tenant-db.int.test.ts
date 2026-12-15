@@ -176,4 +176,11 @@ describe('TenantDb', () => {
     // @ts-expect-error the tenant table is the scope itself
     expect(db.tenant).toBeUndefined();
   });
+
+  it('lockUsers uses the tenant of the transaction', async () => {
+    const rows = await tenantDb
+      .for(a.tenantId)
+      .$transaction((tx) => tenantDb.lockUsers(tx, [a.userId, b.userId]));
+    expect(rows).toEqual([{ id: a.userId, role: 'owner' }]);
+  });
 });

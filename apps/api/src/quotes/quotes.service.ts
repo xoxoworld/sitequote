@@ -10,7 +10,15 @@ import { isUniqueViolation } from '../auth/auth.service.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { computeTotals, MoneyError } from './money.js';
+import {
+  computeTotals,
+  MoneyError,
+  type Page,
+  type QuoteDetail,
+  type QuoteListItem,
+  type VersionSummary,
+  type VersionView,
+} from '@sitequote/shared';
 import {
   addDays,
   formatQuoteNumber,
@@ -18,7 +26,12 @@ import {
   quoteYear,
   seoulDate,
 } from './quote-number.js';
-import { checkActor, type QuoteAction, TRANSITIONS } from './quote-state.js';
+import {
+  allowedActions,
+  checkActor,
+  type QuoteAction,
+  TRANSITIONS,
+} from './quote-state.js';
 import {
   historyView,
   isoDate,
@@ -29,6 +42,9 @@ import {
 } from './quote-views.js';
 import type { SaveContentDto } from './quotes.dto.js';
 
+/** Every version view names its author. */
+const WITH_AUTHOR = { author: { select: { id: true, name: true } } } as const;
+
 /** How long a new version stays valid by default. */
 export const DEFAULT_VALID_DAYS = 30;
 
@@ -37,7 +53,10 @@ export class QuotesService {
   constructor(private readonly tenantDb: TenantDb) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
-  async createFromRequest(actor: Principal, requestId: string) {
+  async createFromRequest(
+    actor: Principal,
+    requestId: string,
+  ): Promise<{ id: string; number: string; versions: VersionSummary<Date>[] }> {
     const db = this.tenantDb.for(actor.tenantId);
     const now = new Date();
     try {
@@ -50,11 +69,7 @@ export class QuotesService {
         if (req.quote)
           throw new ConflictException('This request already has a quote');
         const year = quoteYear(now);
-        const seq = await this.tenantDb.nextQuoteSequence(
-          tx,
-          actor.tenantId,
-          year,
-        );
+        const seq = await this.tenantDb.nextQuoteSequence(tx, year);
         const quote = await tx.quote.create({
           data: {
             tenantId: actor.tenantId,
@@ -73,6 +88,7 @@ export class QuotesService {
               `${addDays(seoulDate(now), DEFAULT_VALID_DAYS)}T00:00:00Z`,
             ),
           },
+          include: WITH_AUTHOR,
         });
         return {
           id: quote.id,
@@ -88,7 +104,11 @@ export class QuotesService {
     }
   }
 
-  async list(actor: Principal, rawCursor: string | undefined, limit: number) {
+  async list(
+    actor: Principal,
+    rawCursor: string | undefined,
+    limit: number,
+  ): Promise<Page<QuoteListItem<Date>>> {
     const cursor =
       rawCursor === undefined ? undefined : decodeCursor(rawCursor);
     const rows = await this.tenantDb.for(actor.tenantId).quote.findMany({
@@ -128,7 +148,7 @@ export class QuotesService {
     };
   }
 
-  async get(actor: Principal, id: string) {
+  async get(actor: Principal, id: string): Promise<QuoteDetail<Date>> {
     const quote = await this.tenantDb.for(actor.tenantId).quote.findUnique({
       where: { id },
       select: {
@@ -145,16 +165,27 @@ export class QuotesService {
             category: true,
           },
         },
-        versions: { orderBy: { versionNo: 'asc' } },
+        versions: { orderBy: { versionNo: 'asc' }, include: WITH_AUTHOR },
       },
     });
     if (!quote) throw new NotFoundException();
-    return { ...quote, versions: quote.versions.map(versionSummary) };
+    return {
+      ...quote,
+      versions: quote.versions.map(versionSummary),
+      canStartNewVersion: quote.versions.some(
+        (v) => v.status === 'ready_to_send',
+      ),
+    };
   }
 
-  async getVersion(actor: Principal, quoteId: string, versionNo: number) {
+  async getVersion(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<VersionView<Date>> {
     return this.readVersion(
       this.tenantDb.for(actor.tenantId),
+      actor,
       quoteId,
       versionNo,
     );
@@ -169,7 +200,7 @@ export class QuotesService {
     quoteId: string,
     versionNo: number,
     dto: SaveContentDto,
-  ) {
+  ): Promise<VersionView<Date>> {
     const today = seoulDate(new Date());
     if (!isCalendarDate(dto.validUntil) || dto.validUntil < today) {
       throw new BadRequestException(`validUntil must be a date from ${today}`);
@@ -213,7 +244,7 @@ export class QuotesService {
         })),
       });
     });
-    return this.readVersion(db, quoteId, versionNo);
+    return this.readVersion(db, actor, quoteId, versionNo);
   }
 
   /**
@@ -226,13 +257,11 @@ export class QuotesService {
     versionNo: number,
     action: Exclude<QuoteAction, 'supersede'>,
     reason?: string,
-  ) {
+  ): Promise<VersionSummary<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
     return db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
-      const approverCount = await tx.user.count({
-        where: { role: { in: ['owner', 'manager'] } },
-      });
+      const approverCount = await this.countApprovers(tx);
       const check = checkActor(action, actor, version, approverCount);
       if (!check.allowed) {
         throw new ForbiddenException(
@@ -243,21 +272,25 @@ export class QuotesService {
               : 'Only the author can submit this version',
         );
       }
-      if (action === 'submit' && version.status === 'draft') {
-        const items = await tx.quoteItem.count({
-          where: { versionId: version.id },
-        });
-        if (items === 0)
-          throw new ConflictException(
-            'Add at least one item before submitting',
-          );
-      }
       await this.move(tx, actor, version, action, {
         reason,
         selfApproved: check.selfApproved,
       });
+      if (action === 'submit') {
+        // Counted after move() holds the version's row lock, so a save racing this submit has
+        // either committed (and is counted) or waits; throwing rolls the move back.
+        const items = await tx.quoteItem.count({
+          where: { versionId: version.id },
+        });
+        if (items === 0) {
+          throw new ConflictException(
+            'Add at least one item before submitting',
+          );
+        }
+      }
       const updated = await tx.quoteVersion.findFirstOrThrow({
         where: { id: version.id },
+        include: WITH_AUTHOR,
       });
       return versionSummary(updated);
     });
@@ -268,7 +301,10 @@ export class QuotesService {
    * transition table, and opens the copy as the caller's draft. Only while the live version is
    * ready_to_send; the partial unique index quote_versions_one_live backs the rule.
    */
-  async newVersion(actor: Principal, quoteId: string) {
+  async newVersion(
+    actor: Principal,
+    quoteId: string,
+  ): Promise<VersionView<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
     let versionNo: number;
     try {
@@ -335,7 +371,7 @@ export class QuotesService {
         throw new ConflictException('Already handled');
       throw err;
     }
-    return this.readVersion(db, quoteId, versionNo);
+    return this.readVersion(db, actor, quoteId, versionNo);
   }
 
   /**
@@ -388,14 +424,21 @@ export class QuotesService {
     return version;
   }
 
+  /** Owners plus managers: whether a sole owner may approve their own version. */
+  private countApprovers(db: Pick<TenantTx, 'user'>): Promise<number> {
+    return db.user.count({ where: { role: { in: ['owner', 'manager'] } } });
+  }
+
   private async readVersion(
-    db: Pick<TenantTx, 'quoteVersion'>,
+    db: Pick<TenantTx, 'quoteVersion' | 'user'>,
+    actor: Principal,
     quoteId: string,
     versionNo: number,
-  ) {
+  ): Promise<VersionView<Date>> {
     const version = await db.quoteVersion.findFirst({
       where: { quoteId, versionNo },
       include: {
+        ...WITH_AUTHOR,
         items: { orderBy: { position: 'asc' } },
         transitions: {
           orderBy: { createdAt: 'asc' },
@@ -408,6 +451,11 @@ export class QuotesService {
       ...versionSummary(version),
       items: version.items.map(itemView),
       history: version.transitions.map(historyView),
+      allowedActions: allowedActions(
+        version,
+        actor,
+        await this.countApprovers(db),
+      ),
     };
   }
 }

@@ -1,0 +1,30 @@
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 24px;
+  margin: 0 0 32px;
+  padding: 20px 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  max-width: 760px;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.facts dd {
+  margin: 0;
+  text-align: left;
+}
+
+.subhead {
+  margin-bottom: 8px;
+}
+
+.description {
+  white-space: pre-wrap;
+  max-width: 72ch;
+}

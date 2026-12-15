@@ -17,6 +17,6 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:unit": "npm run test:unit --workspaces --if-present",
     "test:int": "npm run test:int --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build -w @sitequote/shared && npm run build -w @sitequote/api -w @sitequote/web"
   }
 }

@@ -1,0 +1,113 @@
+import type { QuoteStatus, Role } from "./vocabulary.js";
+
+/**
+ * Response shapes of the API. `D` is how a timestamp travels: `Date` inside the API,
+ * `string` (ISO 8601) once it is JSON.
+ */
+
+export type Page<T> = { items: T[]; nextCursor: string | null };
+
+export type MeView = {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  company: { id: string; name: string };
+};
+
+export type QuoteRequestView<D = string> = {
+  id: string;
+  customerName: string;
+  /** Digits only. */
+  customerPhone: string;
+  customerEmail: string | null;
+  region: string;
+  category: string;
+  description: string;
+  source: "staff" | "integration";
+  createdAt: D;
+  quoteId: string | null;
+};
+
+/** What the caller may do with a version; the screen shows exactly these. */
+export type VersionAction = "edit" | "submit" | "approve" | "reject";
+
+export type VersionSummary<D = string> = {
+  versionNo: number;
+  status: QuoteStatus;
+  authorId: string;
+  author: { id: string; name: string };
+  /** YYYY-MM-DD */
+  validUntil: string;
+  subtotal: number;
+  vat: number;
+  total: number;
+  createdAt: D;
+};
+
+export type ItemView = {
+  position: number;
+  name: string;
+  spec: string | null;
+  unit: string;
+  /** Decimal string, e.g. "12.5". */
+  quantity: string;
+  unitPrice: number;
+  amount: number;
+  note: string | null;
+};
+
+export type HistoryEntry<D = string> = {
+  action: string;
+  fromStatus: QuoteStatus;
+  toStatus: QuoteStatus;
+  /** Null when the customer acted. */
+  actor: { id: string; name: string } | null;
+  reason: string | null;
+  selfApproved: boolean;
+  createdAt: D;
+};
+
+export type VersionView<D = string> = VersionSummary<D> & {
+  items: ItemView[];
+  history: HistoryEntry<D>[];
+  allowedActions: VersionAction[];
+};
+
+export type QuoteListItem<D = string> = {
+  id: string;
+  number: string;
+  customerName: string;
+  liveVersion: { versionNo: number; status: QuoteStatus; total: number } | null;
+  createdAt: D;
+};
+
+export type QuoteDetail<D = string> = {
+  id: string;
+  number: string;
+  createdAt: D;
+  request: {
+    id: string;
+    customerName: string;
+    customerPhone: string;
+    customerEmail: string | null;
+    region: string;
+    category: string;
+  };
+  versions: VersionSummary<D>[];
+  /** True when the live version is ready_to_send. */
+  canStartNewVersion: boolean;
+};
+
+/** Body of PUT /quotes/:id/versions/:no/content. */
+export type SaveContentBody = {
+  validUntil: string;
+  items: {
+    name: string;
+    spec?: string;
+    unit: string;
+    quantity: string;
+    unitPrice: number;
+    note?: string;
+  }[];
+};

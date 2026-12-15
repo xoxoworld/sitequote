@@ -1,3 +1,4 @@
+import type { Page, QuoteRequestView } from '@sitequote/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
@@ -30,7 +31,10 @@ const withQuoteId = <T extends { quote: { id: string } | null }>({
 export class QuoteRequestsService {
   constructor(private readonly tenantDb: TenantDb) {}
 
-  async create(actor: Principal, dto: CreateQuoteRequestDto) {
+  async create(
+    actor: Principal,
+    dto: CreateQuoteRequestDto,
+  ): Promise<QuoteRequestView<Date>> {
     const row = await this.tenantDb.for(actor.tenantId).quoteRequest.create({
       data: {
         tenantId: actor.tenantId,
@@ -43,7 +47,11 @@ export class QuoteRequestsService {
     return withQuoteId(row);
   }
 
-  async list(actor: Principal, rawCursor: string | undefined, limit: number) {
+  async list(
+    actor: Principal,
+    rawCursor: string | undefined,
+    limit: number,
+  ): Promise<Page<QuoteRequestView<Date>>> {
     const cursor =
       rawCursor === undefined ? undefined : decodeCursor(rawCursor);
     const rows = await this.tenantDb.for(actor.tenantId).quoteRequest.findMany({
@@ -56,7 +64,7 @@ export class QuoteRequestsService {
     return { items: page.items.map(withQuoteId), nextCursor: page.nextCursor };
   }
 
-  async get(actor: Principal, id: string) {
+  async get(actor: Principal, id: string): Promise<QuoteRequestView<Date>> {
     const row = await this.tenantDb
       .for(actor.tenantId)
       .quoteRequest.findUnique({

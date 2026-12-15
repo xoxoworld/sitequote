@@ -17,6 +17,7 @@ type VersionRow = {
   versionNo: number;
   status: QuoteStatus;
   authorId: string;
+  author: { id: string; name: string };
   validUntil: Date;
   subtotal: bigint;
   vat: bigint;
@@ -29,6 +30,7 @@ export function versionSummary(v: VersionRow) {
     versionNo: v.versionNo,
     status: v.status,
     authorId: v.authorId,
+    author: v.author,
     validUntil: isoDate(v.validUntil),
     subtotal: won(v.subtotal),
     vat: won(v.vat),

@@ -3,11 +3,17 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Types and constants shared by the sitequote API and web app (TS source, no build step).",
+  "description": "Statuses, labels, money arithmetic and response types shared by the sitequote API and web app.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "build": "tsc -p tsconfig.build.json",
+    "postinstall": "npm run build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run"
   }
 }

@@ -27,6 +27,12 @@ const envSchema = z.object({
     .min(0)
     .max(5)
     .default(0),
+  // Shared with the web app, which sends it with each browser's address so rate limits count
+  // people, not the web server. Unset: the forwarded address is ignored.
+  WEB_PROXY_SECRET: z
+    .string()
+    .min(32, 'must be at least 32 characters')
+    .optional(),
 });
 
 export type Env = z.output<typeof envSchema>;

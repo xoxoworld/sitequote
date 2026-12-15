@@ -70,3 +70,74 @@ describe('sign-in rate limit behind one proxy', () => {
     await from('198.51.100.7').expect(401);
   });
 });
+
+describe('sign-in rate limit behind the web app', () => {
+  const SECRET = 'web-proxy-secret-that-is-at-least-32-chars';
+  let app: INestApplication;
+  let restoreEnv: () => void;
+  let server: App;
+
+  const from = (ip: string, secret = SECRET, email = 'web@example.com') =>
+    request(server)
+      .post('/v1/auth/token')
+      .set('X-Sitequote-Proxy', secret)
+      .set('X-Sitequote-Client-Ip', ip)
+      .send({ email, password: 'wrong password!' });
+
+  beforeAll(async () => {
+    await resetDb();
+    ({ app, restoreEnv } = await createTestApp({ WEB_PROXY_SECRET: SECRET }));
+    server = app.getHttpServer();
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+  });
+
+  it('counts failed sign-ins per client IP the web app forwards', async () => {
+    for (let i = 0; i < 5; i++) await from('203.0.113.1').expect(401);
+    await from('203.0.113.1').expect(429);
+    // Someone else, at another address, can still sign in to the same account.
+    await from('198.51.100.7').expect(401);
+  });
+
+  it('ignores the forwarded IP when the secret is wrong', async () => {
+    const wrong = 'not-the-secret-but-also-32-characters-long';
+    for (let i = 0; i < 5; i++)
+      await from(`10.1.0.${i}`, wrong, 'spoof2@example.com').expect(401);
+    await from('10.1.0.99', wrong, 'spoof2@example.com').expect(429);
+  });
+
+  it('ignores a forwarded value that is not an IP address', async () => {
+    for (let i = 0; i < 5; i++)
+      await from(`junk-${i}`, SECRET, 'junk@example.com').expect(401);
+    await from('junk-99', SECRET, 'junk@example.com').expect(429);
+  });
+});
+
+describe('the web app header without a configured secret', () => {
+  let app: INestApplication;
+  let restoreEnv: () => void;
+  let server: App;
+
+  beforeAll(async () => {
+    await resetDb();
+    ({ app, restoreEnv } = await createTestApp());
+    server = app.getHttpServer();
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+  });
+
+  it('is ignored', async () => {
+    const from = (ip: string) =>
+      request(server)
+        .post('/v1/auth/token')
+        .set('X-Sitequote-Proxy', '')
+        .set('X-Sitequote-Client-Ip', ip)
+        .send({ email: 'nosecret@example.com', password: 'wrong password!' });
+    for (let i = 0; i < 5; i++) await from(`10.2.0.${i}`).expect(401);
+    await from('10.2.0.99').expect(429);
+  });
+});

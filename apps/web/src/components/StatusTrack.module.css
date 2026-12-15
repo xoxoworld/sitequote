@@ -1,0 +1,79 @@
+/* A level line: stations sit on one rule, like marks along a surveyed baseline. */
+.track {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  position: relative;
+}
+
+.station {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  font-size: var(--text-s);
+  color: var(--muted);
+}
+
+/* The rule between this station and the previous one. */
+.station + .station::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 50%;
+  width: 100%;
+  border-top: 2px solid var(--line);
+}
+
+.station[data-state="passed"] + .station::before,
+.station[data-state="passed"] + .station[data-state="current"]::before {
+  border-top-color: var(--accent);
+}
+
+.station[data-state="later"]::before {
+  border-top-style: dashed;
+}
+
+.dot {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: var(--paper);
+}
+
+.station[data-state="passed"] .dot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.station[data-state="current"] {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.station[data-state="current"] .dot {
+  border-color: var(--tone);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
+}
+
+.station[data-state="current"] .dot::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.station[data-state="later"] .dot {
+  border-style: dashed;
+}
+
+.station[data-state="later"] .label {
+  opacity: 0.7;
+}
