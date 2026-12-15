@@ -5,11 +5,11 @@ import {
 } from '@nestjs/common';
 import type { PublicNotice, PublicQuoteView } from '@sitequote/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { seoulDate } from '../quotes/quote-number.js';
 import type { CustomerAction } from '../quotes/quote-state.js';
 import { isoDate, itemView, won } from '../quotes/quote-views.js';
 import { QuotesService } from '../quotes/quotes.service.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
+import { ExpiryService } from './expiry.service.js';
 import { hashLinkToken, looksLikeLinkToken } from './link-token.js';
 
 const CUSTOMER_ACTIONS: CustomerAction[] = [
@@ -28,6 +28,7 @@ export class PublicLinksService {
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDb,
     private readonly quotes: QuotesService,
+    private readonly expiry: ExpiryService,
   ) {}
 
   /**
@@ -113,31 +114,10 @@ export class PublicLinksService {
 
   /**
    * A sent version whose validity passed while the server slept is expired now, before anyone
-   * reads or decides on it. Losing that race (someone decided first) is fine.
+   * reads or decides on it.
    */
   private async expireIfOverdue(link: Resolved): Promise<void> {
-    const db = this.tenantDb.for(link.tenantId);
-    try {
-      await db.$transaction(async (tx) => {
-        const version = await tx.quoteVersion.findFirstOrThrow({
-          where: { id: link.versionId },
-        });
-        if (
-          version.status !== 'sent' ||
-          isoDate(version.validUntil) >= seoulDate(new Date())
-        )
-          return;
-        await this.quotes.applyTransition(
-          tx,
-          { id: null, tenantId: link.tenantId },
-          version,
-          'expire',
-          { selfApproved: false },
-        );
-      });
-    } catch (err) {
-      if (!(err instanceof ConflictException)) throw err;
-    }
+    await this.expiry.expireOne(link.tenantId, link.versionId, new Date());
   }
 
   /** Freezes what the customer accepted, in the acceptance's transaction. */

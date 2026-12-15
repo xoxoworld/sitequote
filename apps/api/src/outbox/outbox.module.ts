@@ -51,7 +51,7 @@ import {
     OutboxService,
     OutboxWorker,
   ],
-  exports: [OutboxService, MAILER],
+  exports: [OutboxService, MAILER, QUEUE_CONNECTION],
 })
 export class OutboxModule implements OnModuleDestroy {
   constructor(

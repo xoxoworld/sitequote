@@ -61,7 +61,7 @@ draft ──submit──▶ in_review ──approve──▶ ready_to_send ─�
   └──────reject───────┘
 ```
 
-발송 · 고객 승인(sent, accepted, changes_requested, declined, expired, withdrawn)은 4단계에서 같은 전이표에 더합니다.
+발송 · 고객 승인(sent, accepted, changes_requested, declined, expired, withdrawn)은 4단계에서 같은 전이표에 더했습니다(아래 "고객 링크 · 발송").
 
 - **금액:** 원 단위 정수. 수량은 소수 셋째 자리까지, 항목 금액은 반올림, 부가세는 공급가의 10% 내림. 항목은 200개, 합계는 1조 원까지.
 - **승인:** 작성자는 자기 판을 승인 · 반려할 수 없습니다. 승인할 사람이 대표 한 명뿐인 회사만 대표가 자기 판을 승인할 수 있고, 이력에 `selfApproved`로 남습니다.
@@ -81,3 +81,32 @@ draft ──submit──▶ in_review ──approve──▶ ready_to_send ─�
 - **로그인 방식:** 토큰은 브라우저 JavaScript가 읽을 수 없는 httpOnly 쿠키(`sq_access` 15분, `sq_refresh` 14일)에만 둡니다. 액세스 토큰이 1분 안에 만료되면 Next.js 프록시가 요청을 처리하기 전에 갱신합니다.
 - **동시 처리:** 다른 사람이 먼저 승인한 판을 승인하면 "다른 사람이 먼저 처리했습니다"를 보여 주고 화면을 현재 상태로 새로 고칩니다.
 - **E2E 테스트:** `npm run test:e2e -w apps/web` (Playwright). 3000 · 4000 포트에 이미 떠 있는 서버를 쓰고, 없으면 빌드된 API와 웹을 직접 띄웁니다(먼저 `npm run build`). 실행할 때마다 API로 새 회사(대표 · 팀장 · 견적 담당)를 가입시키는데, 가입은 IP당 시간당 10번까지라 연달아 10번 넘게 돌리면 잠시 기다려야 합니다. 내려받은 Chromium이 막힌 PC에서는 `PW_CHANNEL=chrome`으로 설치된 Chrome을 씁니다.
+
+## 고객 링크 · 발송 (4단계 a, API)
+
+승인된 판을 고객에게 링크로 보내고, 고객은 로그인 없이 링크에서 승인 · 수정 요청 · 거절 중 하나를 합니다. 고객이 보는 화면과 직원 화면의 발송 버튼, PDF는 4단계 b에서 붙입니다.
+
+| 경로 | 누가 | 하는 일 |
+| --- | --- | --- |
+| `POST /quotes/:id/versions/:no/send` | 대표 · 팀장 | 발송: 고객 링크 발급(`linkUrl`). 요청에 이메일이 있으면(또는 `customerEmail`로 지금 입력하면) 링크를 메일로 보냄 |
+| `POST /quotes/:id/versions/:no/withdraw` | 대표 · 팀장 | 회수: 링크가 바로 막힘. 감사 기록에 남음 |
+| `POST /quotes/:id/versions/:no/resend` | 대표 · 팀장 | 재발송: 같은 판에 새 링크(이전 링크는 무효). 유효기간이 지났으면 불가 → 새 판 |
+| `GET /public/links/:token` | 고객(로그인 없음) | 견적서 보기. 회사 · 번호 · 항목 · 금액 · 상태와 안내(`newer_version` · `expired` · `declined`) |
+| `POST /public/links/:token/accept` | 고객 | 승인 = 계약확정. 그 순간의 판 전체를 스냅샷으로 저장 |
+| `POST /public/links/:token/request-changes` | 고객 | 수정 요청(사유 필수) |
+| `POST /public/links/:token/decline` | 고객 | 거절(사유: `price` · `schedule` · `other_company` · `cancelled` · `other`+직접 입력) |
+
+```
+ready_to_send ──send──▶ sent ──accept──────────▶ accepted
+                         │ ├──request_changes──▶ changes_requested ─(새 판)
+                         │ ├──decline──────────▶ declined (견적서 종료)
+                         │ ├──(유효기간 지남)──▶ expired ─(새 판)
+                         │ └──withdraw─────────▶ withdrawn ──resend──▶ sent
+```
+
+- **링크 토큰:** 링크 id와 서버 비밀값(`LINK_SECRET`)으로 만든 43자 값이고, DB에는 SHA-256 해시만 저장합니다. 그래서 링크 주소는 발송 · 재발송 응답과 메일에서만 볼 수 있습니다. 모르는 토큰 · 형식이 틀린 토큰 · 회수된 토큰은 모두 같은 404입니다. 링크 경로는 IP당 1분에 30번까지입니다.
+- **한 번만:** 고객이 승인을 두 번 눌러도(동시에 눌러도) 기록과 스냅샷은 하나이고 둘 다 같은 결과를 받습니다. 결정한 뒤 다른 결정을 보내면 409입니다. 결정마다 시각 · IP · 브라우저 정보가 이력에 남습니다.
+- **만료:** 유효기간은 서울 날짜로 그날까지입니다. 10분마다 지난 판을 만료시키고, 서버가 잠들어 있던 사이에 지났더라도 링크를 여는 순간 먼저 만료시킵니다. 유효기간 3일 전에는 고객에게 안내 메일을 한 번 보냅니다.
+- **메일 · 아웃박스:** 메일은 상태 변경과 같은 트랜잭션에 아웃박스 행으로 쓰고, 디스패처가 BullMQ 큐로 넘기면 같은 프로세스의 워커가 보냅니다. 실패하면 5번까지 다시 시도하고, 같은 작업이 두 번 돌아도 메일은 한 번만 갑니다(처리 표시 + Resend `Idempotency-Key`). 회수된 링크는 보내지 않습니다.
+- **환경 변수:** `LINK_SECRET`(32자 이상), `PUBLIC_WEB_URL`(링크 앞부분, 끝에 `/` 없이), `MAIL_DRIVER`(`log` 개발 · `memory` 테스트 · `resend` 운영, `RESEND_API_KEY` · `MAIL_FROM` 필요), `WORKER_ENABLED`(워커를 API 프로세스에서 돌릴지).
+- **직접 해 보기:** http://localhost:4000/docs 에서 승인된 판을 `send` → 응답의 `linkUrl` 끝 토큰으로 `GET /v1/public/links/{token}` → `accept`. 개발 환경에서는 메일 내용이 API 로그에 찍힙니다.
