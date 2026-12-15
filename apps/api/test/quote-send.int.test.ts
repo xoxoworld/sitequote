@@ -160,6 +160,22 @@ describe('sending a version to the customer', () => {
     expect(mailer.sent[1]!.text).toContain(second.body.linkUrl);
   });
 
+  it('send after validity passed is 409 and the view no longer offers send', async () => {
+    const { manager, quoteId } = await readyToSend(server);
+    await prisma.quoteVersion.updateMany({
+      where: { quoteId },
+      data: { validUntil: new Date('2020-01-01T00:00:00Z') },
+    });
+    const res = await act(manager.accessToken, quoteId, 'send').expect(409);
+    expect(res.body.message).toBe('Validity has passed; start a new version');
+    expect(await prisma.customerLink.count()).toBe(0);
+    const v = await request(server)
+      .get(`/v1/quotes/${quoteId}/versions/1`)
+      .set(bearer(manager.accessToken))
+      .expect(200);
+    expect(v.body.allowedActions).toEqual([]);
+  });
+
   it('resend after validity passed is 409', async () => {
     const { manager, quoteId } = await readyToSend(server);
     await act(manager.accessToken, quoteId, 'send').expect(201);

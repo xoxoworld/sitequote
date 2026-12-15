@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { OUTBOX_QUEUE_TOKEN, type OutboxJob } from './queue.js';
 
 const BATCH = 50;
+/** Longer than a job's retries take (1+2+4+8 minutes of backoff). */
+const RECLAIM_AFTER = '30 minutes';
 
 /**
  * Moves committed outbox rows to the queue. Reads across companies on purpose: this is
@@ -21,35 +23,46 @@ export class OutboxDispatcher {
     @Inject(OUTBOX_QUEUE_TOKEN) private readonly queue: Queue<OutboxJob>,
   ) {}
 
-  /** Queues up to one batch of undispatched rows; returns how many. */
-  dispatchPending(): Promise<number> {
-    return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string; kind: string }[]>`
-        SELECT id, kind::text AS kind FROM outbox_messages
-        WHERE dispatched_at IS NULL
+  /**
+   * Queues up to one batch of rows; returns how many. Rows are claimed (dispatched_at) in one
+   * statement first and queued after, so no database transaction waits on Redis. A row claimed
+   * but never processed (a crash between the two, or a lost job) is claimed again after
+   * RECLAIM_AFTER; the job id is the row id, so a job still in the queue is not added twice. A
+   * queue failure releases the claim for the next run.
+   */
+  async dispatchPending(): Promise<number> {
+    const rows = await this.prisma.$queryRaw<{ id: string; kind: string }[]>`
+      UPDATE outbox_messages SET dispatched_at = now()
+      WHERE id IN (
+        SELECT id FROM outbox_messages
+        WHERE processed_at IS NULL
+          AND (dispatched_at IS NULL OR dispatched_at < now() - ${RECLAIM_AFTER}::interval)
         ORDER BY created_at
         LIMIT ${BATCH}
-        FOR UPDATE SKIP LOCKED`;
-      for (const row of rows) {
-        await this.queue.add(
-          row.kind,
-          { outboxId: row.id },
-          {
+        FOR UPDATE SKIP LOCKED)
+      RETURNING id, kind::text AS kind`;
+    if (rows.length === 0) return 0;
+    try {
+      await this.queue.addBulk(
+        rows.map((row) => ({
+          name: row.kind,
+          data: { outboxId: row.id },
+          opts: {
             jobId: row.id,
             attempts: 5,
             backoff: { type: 'exponential', delay: 60_000 },
             removeOnComplete: 1000,
             removeOnFail: 1000,
           },
-        );
-      }
-      if (rows.length > 0) {
-        await tx.$executeRaw`
-          UPDATE outbox_messages SET dispatched_at = now()
-          WHERE id = ANY(${rows.map((r) => r.id)}::uuid[])`;
-      }
-      return rows.length;
-    });
+        })),
+      );
+    } catch (err) {
+      await this.prisma.$executeRaw`
+        UPDATE outbox_messages SET dispatched_at = NULL
+        WHERE id = ANY(${rows.map((r) => r.id)}::uuid[])`;
+      throw err;
+    }
+    return rows.length;
   }
 
   /** Runs dispatchPending in the background; calls during a run make it run once more. */

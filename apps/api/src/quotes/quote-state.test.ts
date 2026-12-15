@@ -201,6 +201,16 @@ describe('stage 4: sending to the customer', () => {
     expect(allowedActions(sent, estimator, 2, '2027-01-01')).toEqual([]);
   });
 
+  it('send is offered only while validUntil >= today', () => {
+    const ready = {
+      status: 'ready_to_send' as const,
+      authorId: 'e',
+      validUntil: '2027-01-10',
+    };
+    expect(allowedActions(ready, manager, 2, '2027-01-10')).toEqual(['send']);
+    expect(allowedActions(ready, manager, 2, '2027-01-11')).toEqual([]);
+  });
+
   it('resend is offered only while validUntil >= today', () => {
     const withdrawn = {
       status: 'withdrawn' as const,

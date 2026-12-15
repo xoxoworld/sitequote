@@ -103,6 +103,15 @@ export function checkActor(
   }
 }
 
+/** A version can go to the customer only through its last valid day (Seoul). */
+function stillValid(version: { validUntil?: string }, today?: string): boolean {
+  return (
+    version.validUntil !== undefined &&
+    today !== undefined &&
+    version.validUntil >= today
+  );
+}
+
 /**
  * What the caller may do with this version now; the screen shows exactly these buttons.
  * `today` is the Seoul date (YYYY-MM-DD): a withdrawn version can be resent only while valid.
@@ -122,16 +131,11 @@ export function allowedActions(
         (action) => checkActor(action, actor, version, approverCount).allowed,
       );
     case 'ready_to_send':
-      return approver ? ['send'] : [];
+      return approver && stillValid(version, today) ? ['send'] : [];
     case 'sent':
       return approver ? ['withdraw'] : [];
     case 'withdrawn':
-      return approver &&
-        version.validUntil !== undefined &&
-        today !== undefined &&
-        version.validUntil >= today
-        ? ['resend']
-        : [];
+      return approver && stillValid(version, today) ? ['resend'] : [];
     default:
       return [];
   }

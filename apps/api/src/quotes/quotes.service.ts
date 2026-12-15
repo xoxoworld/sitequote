@@ -410,10 +410,9 @@ export class QuotesService {
     const result = await db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
       this.requireStaffAction(action, actor, version);
-      if (
-        action === 'resend' &&
-        isoDate(version.validUntil) < seoulDate(new Date())
-      ) {
+      // Sending (or resending) a quote that is already past its validity would reach the
+      // customer expired; a new version is the way on.
+      if (isoDate(version.validUntil) < seoulDate(new Date())) {
         throw new ConflictException('Validity has passed; start a new version');
       }
       await this.applyTransition(tx, actor, version, action, {

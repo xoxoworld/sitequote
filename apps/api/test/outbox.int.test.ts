@@ -104,11 +104,19 @@ describe('outbox', () => {
     const v = await seedVersion(prisma, 'a');
     await linkEmailMessage(v);
     const row = await prisma.outboxMessage.findFirstOrThrow();
-    await worker.process(row.id);
-    await worker.process(row.id);
-    expect(mailer.sent).toHaveLength(1);
     expect(await dispatcher.dispatchPending()).toBe(1);
     expect(await dispatcher.dispatchPending()).toBe(0);
+    // The worker runs the one job; running the row again afterwards sends nothing.
+    await waitFor(
+      async () =>
+        (
+          await prisma.outboxMessage.findUniqueOrThrow({
+            where: { id: row.id },
+          })
+        ).processedAt !== null,
+    );
+    await worker.process(row.id);
+    expect(mailer.sent).toHaveLength(1);
   });
 
   it('two failures then success: one email, attempts = 2', async () => {
@@ -154,5 +162,72 @@ describe('outbox', () => {
     expect(
       (await prisma.outboxMessage.findFirstOrThrow()).processedAt,
     ).not.toBeNull();
+  });
+
+  describe('dispatcher', () => {
+    const pending = (v: SeededVersion, extra: object = {}) =>
+      prisma.outboxMessage.create({
+        data: {
+          tenantId: v.tenantId,
+          kind: 'expiry_reminder',
+          versionId: v.versionId,
+          dedupeKey: 'once',
+          payload: {},
+          ...extra,
+        },
+      });
+    const queue = async () =>
+      app.get<{
+        add: (...a: unknown[]) => Promise<unknown>;
+        addBulk: (...a: unknown[]) => Promise<unknown>;
+      }>((await import('../src/outbox/queue.js')).OUTBOX_QUEUE_TOKEN);
+    afterEach(() => vi.restoreAllMocks());
+
+    it('a processed row without dispatched_at is not dispatched again', async () => {
+      const v = await seedVersion(prisma, 'a');
+      await pending(v, { processedAt: new Date() });
+      expect(await dispatcher.dispatchPending()).toBe(0);
+    });
+
+    it('a row claimed long ago but never processed is dispatched again', async () => {
+      const v = await seedVersion(prisma, 'a');
+      await pending(v, { dispatchedAt: new Date(Date.now() - 3_600_000) });
+      expect(await dispatcher.dispatchPending()).toBe(1);
+      expect(await dispatcher.dispatchPending()).toBe(0);
+    });
+
+    it('a slow queue still marks the rows dispatched (no transaction timeout)', async () => {
+      const v = await seedVersion(prisma, 'a');
+      const row = await pending(v);
+      const q = await queue();
+      for (const method of ['add', 'addBulk'] as const) {
+        const original = q[method].bind(q);
+        vi.spyOn(q, method).mockImplementation(async (...args: unknown[]) => {
+          await new Promise((r) => setTimeout(r, 5_500));
+          return original(...args);
+        });
+      }
+      expect(await dispatcher.dispatchPending()).toBe(1);
+      const after = await prisma.outboxMessage.findUniqueOrThrow({
+        where: { id: row.id },
+      });
+      expect(after.dispatchedAt).not.toBeNull();
+    }, 20_000);
+
+    it('a queue failure releases the rows for the next run', async () => {
+      const v = await seedVersion(prisma, 'a');
+      await pending(v);
+      const q = await queue();
+      for (const method of ['add', 'addBulk'] as const) {
+        vi.spyOn(q, method).mockRejectedValueOnce(
+          new Error('Redis is down (test)'),
+        );
+      }
+      await expect(dispatcher.dispatchPending()).rejects.toThrow(
+        /Redis is down/,
+      );
+      vi.restoreAllMocks();
+      expect(await dispatcher.dispatchPending()).toBe(1);
+    });
   });
 });
