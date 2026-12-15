@@ -16,6 +16,7 @@ import { isUniqueViolation } from '../auth/auth.service.js';
 import { normalizeEmail } from '../auth/normalize-email.js';
 import { LinksService } from '../links/links.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
@@ -67,6 +68,7 @@ export class QuotesService {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly documents: DocumentsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
@@ -525,6 +527,7 @@ export class QuotesService {
    * One row of the transition table: the status check is the update's own condition, so of two
    * racing requests exactly one changes the row and writes the history entry. The actor id is
    * null when the customer or the server acted; customer actions also record where from.
+   * Returns who was notified (spec §4.5), so the caller can push to them after commit.
    */
   async applyTransition(
     tx: TenantTx,
@@ -537,7 +540,7 @@ export class QuotesService {
       clientIp?: string;
       userAgent?: string;
     },
-  ): Promise<void> {
+  ): Promise<string[]> {
     const { to } = TRANSITIONS[action];
     // Conditional on the exact status read, so the history row names the real "from".
     const from = version.status;
@@ -572,6 +575,12 @@ export class QuotesService {
         clientIp: extra.clientIp ?? null,
         userAgent: extra.userAgent ?? null,
       },
+    });
+    return this.notifications.recordTransition(tx, {
+      tenantId: actor.tenantId,
+      versionId: version.id,
+      action,
+      actorId: actor.id,
     });
   }
 
