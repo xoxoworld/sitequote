@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { PASSWORD, users } from "./api";
+import { call, PASSWORD, quoteInReview, users } from "./api";
 
 async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel("이메일").fill(email);
@@ -48,4 +48,39 @@ test("next=//evil.example lands on /requests", async ({ page }) => {
   await page.goto("/login?next=//evil.example");
   await signIn(page, users().owner);
   await expect(page).toHaveURL("http://localhost:3000/requests");
+});
+
+test("a revoked session goes to /login once, from a page or a button, and sign-in returns to the page", async ({ page, context }) => {
+  const { manager } = users();
+  const tokens = await call<{ accessToken: string; refreshToken: string }>("POST", "/auth/token", {
+    email: manager,
+    password: PASSWORD,
+  });
+  await context.addCookies([
+    { name: "sq_access", value: tokens.accessToken, domain: "localhost", path: "/" },
+    { name: "sq_refresh", value: tokens.refreshToken, domain: "localhost", path: "/" },
+  ]);
+  const quoteId = await quoteInReview(`폐기${Date.now()}`);
+  await page.goto(`/quotes/${quoteId}`);
+  await expect(page.getByRole("button", { name: "승인", exact: true })).toBeVisible();
+
+  const revokeCurrent = async () => {
+    const refresh = (await context.cookies()).find((c) => c.name === "sq_refresh")!.value;
+    await call("POST", "/auth/token/revoke", { refreshToken: refresh });
+    await context.addCookies([{ name: "sq_access", value: expiredToken(), domain: "localhost", path: "/" }]);
+  };
+
+  // A button press with a revoked session.
+  await revokeCurrent();  await page.getByRole("button", { name: "승인", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/login\\?next=%2Fquotes%2F${quoteId}`));
+  await signIn(page, manager);
+  await expect(page).toHaveURL(new RegExp(`/quotes/${quoteId}$`));
+  await expect(page.getByRole("button", { name: "승인", exact: true })).toBeVisible();
+
+  // A page load with a revoked session: one redirect, no loop.
+  await revokeCurrent();
+  const response = await page.goto("/quotes");
+  await expect(page).toHaveURL(/\/login\?next=%2Fquotes$/);
+  expect(response?.request().redirectedFrom()?.redirectedFrom() ?? null).toBeNull();
+  await expect(page.getByRole("button", { name: "로그인" })).toBeVisible();
 });

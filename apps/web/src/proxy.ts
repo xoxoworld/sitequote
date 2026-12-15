@@ -32,7 +32,12 @@ function toLogin(request: NextRequest) {
   const url = new URL("/login", request.url);
   url.search = "";
   url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
-  const response = NextResponse.redirect(url);
+  // A button's Server Action is a fetch: it would follow a 307 and POST to /login, and the
+  // router would show an error page. Answer the way Next answers an action's redirect():
+  // 200 with x-action-redirect, which the router turns into a navigation.
+  const response = request.headers.has("next-action")
+    ? new NextResponse(null, { headers: { "x-action-redirect": `${url.pathname}${url.search};replace` } })
+    : NextResponse.redirect(url);
   clearSession(response.cookies);
   return response;
 }
