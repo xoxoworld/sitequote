@@ -35,3 +35,10 @@ export function formatDate(iso: string): string {
 export function formatDateTime(iso: string): string {
   return DATE_TIME.format(new Date(iso));
 }
+
+const ISO_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** 2026-12-13 (the Seoul calendar date) */
+export function formatIsoDate(iso: string): string {
+  return ISO_DATE.format(new Date(iso));
+}

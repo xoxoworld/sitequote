@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageFor } from "./action-messages";
+import { customerMessageFor, messageFor } from "./action-messages";
 
 describe("messageFor", () => {
   it("success has no message", () => {
@@ -35,5 +35,29 @@ describe("messageFor", () => {
 
   it("anything else passes the API message through", () => {
     expect(messageFor({ ok: false, status: 400, message: "something new" })).toBe("something new");
+  });
+});
+
+describe("customerMessageFor", () => {
+  it("success has no message", () => {
+    expect(customerMessageFor({ ok: true, data: undefined })).toBeNull();
+  });
+
+  it("customer 409 says the quote was already handled", () => {
+    expect(customerMessageFor({ ok: false, status: 409, message: "Already handled" })).toBe(
+      "이미 처리된 견적서입니다. 화면을 새로 고쳤습니다.",
+    );
+  });
+
+  it("429 asks to retry later", () => {
+    expect(customerMessageFor({ ok: false, status: 429, message: "ThrottlerException: Too Many Requests" })).toBe(
+      "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
+    );
+  });
+
+  it("anything else stays in Korean", () => {
+    expect(customerMessageFor({ ok: false, status: 400, message: "reason must be shorter" })).toBe(
+      "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    );
   });
 });
