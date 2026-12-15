@@ -35,3 +35,21 @@ export const ROLE_LABELS: Record<Role, string> = {
   manager: "팀장",
   estimator: "견적 담당",
 };
+
+/** Why a customer declines (spec §4.2 "거절(사유 선택)"); `other` needs a written detail. */
+export const DECLINE_REASONS = [
+  "price",
+  "schedule",
+  "other_company",
+  "cancelled",
+  "other",
+] as const;
+export type DeclineReason = (typeof DECLINE_REASONS)[number];
+
+export const DECLINE_REASON_LABELS: Record<DeclineReason, string> = {
+  price: "가격",
+  schedule: "일정",
+  other_company: "다른 업체 선택",
+  cancelled: "공사 취소",
+  other: "기타",
+};

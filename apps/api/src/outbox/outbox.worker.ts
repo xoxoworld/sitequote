@@ -1,0 +1,135 @@
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Worker } from 'bullmq';
+import type { Redis } from 'ioredis';
+import type { Env } from '../config/env.js';
+import type { OutboxMessage } from '../generated/prisma/client.js';
+import { deriveLinkToken } from '../links/link-token.js';
+import { MAILER, type Mail, type Mailer } from '../mail/mailer.js';
+import { expiryReminderEmail, linkEmail } from '../mail/templates.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { isoDate } from '../quotes/quote-views.js';
+import { OutboxDispatcher } from './outbox.dispatcher.js';
+import { OUTBOX_QUEUE, QUEUE_CONNECTION, type OutboxJob } from './queue.js';
+
+const POLL_MS = 30_000;
+
+/** Processes outbox jobs inside the API process (WORKER_ENABLED), and polls for missed rows. */
+@Injectable()
+export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger('OutboxWorker');
+  private worker: Worker<OutboxJob> | null = null;
+  private poll: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly dispatcher: OutboxDispatcher,
+    private readonly config: ConfigService<Env, true>,
+    @Inject(MAILER) private readonly mailer: Mailer,
+    @Inject(QUEUE_CONNECTION) private readonly connection: Redis,
+  ) {}
+
+  onModuleInit(): void {
+    if (!this.config.get('WORKER_ENABLED', { infer: true })) return;
+    this.worker = new Worker<OutboxJob>(
+      OUTBOX_QUEUE,
+      (job) => this.process(job.data.outboxId),
+      {
+        connection: this.connection,
+        prefix: this.config.get('QUEUE_PREFIX', { infer: true }),
+      },
+    );
+    this.worker.on('failed', (job, err) =>
+      this.logger.warn(`job ${job?.id ?? '?'} failed: ${err.message}`),
+    );
+    this.dispatcher.dispatchSoon();
+    this.poll = setInterval(() => this.dispatcher.dispatchSoon(), POLL_MS);
+    this.logger.log('outbox worker started');
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.poll) clearInterval(this.poll);
+    await this.worker?.close();
+    await this.dispatcher.settle();
+  }
+
+  /**
+   * Sends one message's email. A processed row is skipped, so a job that runs twice sends once.
+   * A failure counts an attempt and rethrows, so the queue retries.
+   */
+  async process(outboxId: string): Promise<void> {
+    const row = await this.prisma.outboxMessage.findUnique({
+      where: { id: outboxId },
+    });
+    if (!row || row.processedAt) return;
+    try {
+      const mail = await this.compose(row);
+      if (mail) await this.mailer.send(mail);
+      await this.prisma.outboxMessage.update({
+        where: { id: row.id },
+        data: { processedAt: new Date() },
+      });
+    } catch (err) {
+      await this.prisma.outboxMessage.update({
+        where: { id: row.id },
+        data: {
+          attempts: { increment: 1 },
+          lastError: String((err as Error).message).slice(0, 500),
+        },
+      });
+      throw err;
+    }
+  }
+
+  /** The email for a row, or null when there is nothing to send any more. */
+  private async compose(row: OutboxMessage): Promise<Mail | null> {
+    const include = {
+      tenant: { select: { name: true } },
+      version: {
+        include: { quote: { include: { request: true } } },
+      },
+    } as const;
+    const link =
+      row.kind === 'quote_link_email'
+        ? await this.prisma.customerLink.findUnique({
+            where: { id: (row.payload as { linkId: string }).linkId },
+            include,
+          })
+        : await this.prisma.customerLink.findFirst({
+            where: { versionId: row.versionId, revokedAt: null },
+            include,
+          });
+    // A withdrawn link must not reach the customer; a reminder only while the quote is out.
+    if (!link || link.revokedAt) return null;
+    if (row.kind === 'expiry_reminder' && link.version.status !== 'sent')
+      return null;
+    const request = link.version.quote.request;
+    if (!request.customerEmail) return null;
+    const token = deriveLinkToken(
+      this.config.get('LINK_SECRET', { infer: true }),
+      link.id,
+    );
+    const input = {
+      companyName: link.tenant.name,
+      customerName: request.customerName,
+      quoteNumber: link.version.quote.number,
+      validUntil: isoDate(link.version.validUntil),
+      linkUrl: `${this.config.get('PUBLIC_WEB_URL', { infer: true })}/q/${token}`,
+    };
+    const rendered =
+      row.kind === 'quote_link_email'
+        ? linkEmail(input)
+        : expiryReminderEmail(input);
+    return {
+      to: request.customerEmail,
+      ...rendered,
+      idempotencyKey: `outbox-${row.id}`,
+    };
+  }
+}

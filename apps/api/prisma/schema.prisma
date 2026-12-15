@@ -24,6 +24,9 @@ model Tenant {
   quoteVersions       QuoteVersion[]
   quoteItems          QuoteItem[]
   quoteTransitions    QuoteTransition[]
+  customerLinks       CustomerLink[]
+  outboxMessages      OutboxMessage[]
+  quoteSnapshots      QuoteSnapshot[]
 
   @@map("tenants")
 }
@@ -53,6 +56,7 @@ model User {
   quotes           Quote[]
   quoteVersions    QuoteVersion[]
   quoteTransitions QuoteTransition[]
+  customerLinks    CustomerLink[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -216,6 +220,9 @@ model QuoteVersion {
   author      User              @relation(fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   items       QuoteItem[]
   transitions QuoteTransition[]
+  links       CustomerLink[]
+  outbox      OutboxMessage[]
+  snapshot    QuoteSnapshot?
 
   @@unique([tenantId, id])
   @@unique([tenantId, quoteId, versionNo])
@@ -257,6 +264,9 @@ model QuoteTransition {
   toStatus     QuoteStatus @map("to_status")
   reason       String?
   selfApproved Boolean     @default(false) @map("self_approved")
+  /// Customer actions only: where the decision came from.
+  clientIp     String?     @map("client_ip")
+  userAgent    String?     @map("user_agent")
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
   tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
@@ -266,4 +276,74 @@ model QuoteTransition {
   @@unique([tenantId, id])
   @@index([tenantId, versionId, createdAt])
   @@map("quote_transitions")
+}
+
+/// A version's link for the customer. The token is derived from id + LINK_SECRET; only its hash
+/// is stored. At most one active (not revoked) link per version (customer_links_one_active).
+model CustomerLink {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  versionId   String    @map("version_id") @db.Uuid
+  /// SHA-256 (hex) of the token.
+  tokenHash   String    @unique @map("token_hash")
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version   QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy User         @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, versionId])
+  @@map("customer_links")
+}
+
+enum OutboxKind {
+  quote_link_email
+  expiry_reminder
+
+  @@map("outbox_kind")
+}
+
+/// A side effect written in the same transaction as the change that caused it.
+model OutboxMessage {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  kind         OutboxKind
+  versionId    String     @map("version_id") @db.Uuid
+  /// Link id for link emails, "once" for reminders.
+  dedupeKey    String     @map("dedupe_key")
+  payload      Json
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  /// Handed to the queue.
+  dispatchedAt DateTime?  @map("dispatched_at") @db.Timestamptz
+  /// Done: a job that runs again sees this and does nothing.
+  processedAt  DateTime?  @map("processed_at") @db.Timestamptz
+  attempts     Int        @default(0)
+  lastError    String?    @map("last_error")
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([versionId, kind, dedupeKey])
+  @@index([dispatchedAt, createdAt])
+  @@map("outbox_messages")
+}
+
+/// Everything the customer accepted, frozen at the moment of acceptance.
+model QuoteSnapshot {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  versionId String   @map("version_id") @db.Uuid
+  data      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, versionId])
+  @@map("quote_snapshots")
 }

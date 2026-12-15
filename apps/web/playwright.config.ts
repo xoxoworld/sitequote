@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const CI = !!process.env.CI;
-const WEB_PROXY_SECRET = process.env.WEB_PROXY_SECRET ?? "e2e-web-proxy-secret-of-32-characters";
+const WEB_PROXY_SECRET =
+  process.env.WEB_PROXY_SECRET ?? "e2e-web-proxy-secret-of-32-characters";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -23,7 +24,11 @@ export default defineConfig({
     {
       name: "chromium",
       // PW_CHANNEL=chrome runs the installed Chrome (for machines that block the downloaded browser).
-      use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 }, channel: process.env.PW_CHANNEL },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1280, height: 800 },
+        channel: process.env.PW_CHANNEL,
+      },
     },
   ],
   webServer: [
@@ -31,7 +36,15 @@ export default defineConfig({
       command: "npm run start:prod -w apps/api",
       cwd: "../..",
       url: "http://localhost:4000/v1/health/ready",
-      env: { PORT: "4000", SIGNUP_ENABLED: "true", WEB_PROXY_SECRET },
+      env: {
+        PORT: "4000",
+        SIGNUP_ENABLED: "true",
+        WEB_PROXY_SECRET,
+        LINK_SECRET:
+          process.env.LINK_SECRET ??
+          "e2e-link-secret-of-at-least-32-characters",
+        MAIL_DRIVER: "log",
+      },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },

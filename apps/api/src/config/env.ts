@@ -1,39 +1,84 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z
-    .enum(['development', 'test', 'production'])
-    .default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  DATABASE_URL: z
-    .string({ error: 'is required' })
-    .regex(/^postgres(ql)?:\/\//, 'must be a postgres:// or postgresql:// URL'),
-  REDIS_URL: z
-    .string({ error: 'is required' })
-    .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL'),
-  JWT_SECRET: z
-    .string({ error: 'is required' })
-    .min(32, 'must be at least 32 characters'),
-  // Company sign-up is off unless turned on: production companies come from seeds and invites.
-  SIGNUP_ENABLED: z
-    .enum(['true', 'false'], { error: 'must be true or false' })
-    .default('false')
-    .transform((v) => v === 'true'),
-  // Proxies in front of the API (Render: 1). Rate limits key on the client IP they forward;
-  // 0 ignores X-Forwarded-For, so clients cannot spoof it.
-  TRUST_PROXY_HOPS: z.coerce
-    .number({ error: 'must be a whole number' })
-    .int()
-    .min(0)
-    .max(5)
-    .default(0),
-  // Shared with the web app, which sends it with each browser's address so rate limits count
-  // people, not the web server. Unset: the forwarded address is ignored.
-  WEB_PROXY_SECRET: z
-    .string()
-    .min(32, 'must be at least 32 characters')
-    .optional(),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    DATABASE_URL: z
+      .string({ error: 'is required' })
+      .regex(
+        /^postgres(ql)?:\/\//,
+        'must be a postgres:// or postgresql:// URL',
+      ),
+    REDIS_URL: z
+      .string({ error: 'is required' })
+      .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL'),
+    JWT_SECRET: z
+      .string({ error: 'is required' })
+      .min(32, 'must be at least 32 characters'),
+    // Company sign-up is off unless turned on: production companies come from seeds and invites.
+    SIGNUP_ENABLED: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('false')
+      .transform((v) => v === 'true'),
+    // Proxies in front of the API (Render: 1). Rate limits key on the client IP they forward;
+    // 0 ignores X-Forwarded-For, so clients cannot spoof it.
+    TRUST_PROXY_HOPS: z.coerce
+      .number({ error: 'must be a whole number' })
+      .int()
+      .min(0)
+      .max(5)
+      .default(0),
+    // Shared with the web app, which sends it with each browser's address so rate limits count
+    // people, not the web server. Unset: the forwarded address is ignored.
+    WEB_PROXY_SECRET: z
+      .string()
+      .min(32, 'must be at least 32 characters')
+      .optional(),
+    // Derives customer link tokens from link ids (the database keeps only their hashes).
+    LINK_SECRET: z
+      .string({ error: 'is required' })
+      .min(32, 'must be at least 32 characters'),
+    // Where customer links point: ${PUBLIC_WEB_URL}/q/<token>.
+    PUBLIC_WEB_URL: z
+      .string()
+      .regex(
+        /^https?:\/\/[^/]+(\/.*[^/])?$/,
+        'must be an http(s) URL without a trailing slash',
+      )
+      .default('http://localhost:3000'),
+    // log: print instead of sending (development); memory: keep for tests; resend: send.
+    MAIL_DRIVER: z.enum(['log', 'memory', 'resend']).default('log'),
+    RESEND_API_KEY: z.string().min(1).optional(),
+    MAIL_FROM: z.string().min(3).optional(),
+    // The queue worker runs inside the API process unless turned off (to split it out later).
+    WORKER_ENABLED: z
+      .enum(['true', 'false'], { error: 'must be true or false' })
+      .default('true')
+      .transform((v) => v === 'true'),
+    // Redis key prefix for the queues; tests use one per app.
+    QUEUE_PREFIX: z
+      .string()
+      .regex(/^[a-z0-9_-]+$/)
+      .default('sitequote'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.MAIL_DRIVER !== 'resend') return;
+    if (!env.RESEND_API_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RESEND_API_KEY'],
+        message: 'is required when MAIL_DRIVER=resend',
+      });
+    if (!env.MAIL_FROM)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_FROM'],
+        message: 'is required when MAIL_DRIVER=resend',
+      });
+  });
 
 export type Env = z.output<typeof envSchema>;
 
