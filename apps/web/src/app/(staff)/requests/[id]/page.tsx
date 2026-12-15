@@ -16,9 +16,14 @@ export default function RequestPage({ params }: PageProps<"/requests/[id]">) {
   );
 }
 
-async function RequestDetail({ params }: Pick<PageProps<"/requests/[id]">, "params">) {
+async function RequestDetail({
+  params,
+}: Pick<PageProps<"/requests/[id]">, "params">) {
   const { id } = await params;
-  const r = await apiOrRedirect<QuoteRequestView>("GET", `/quote-requests/${id}`);
+  const r = await apiOrRedirect<QuoteRequestView>(
+    "GET",
+    `/quote-requests/${id}`,
+  );
   return (
     <>
       <p>

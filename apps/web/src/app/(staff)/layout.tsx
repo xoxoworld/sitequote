@@ -1,10 +1,12 @@
 import { ROLE_LABELS } from "@sitequote/shared";
 import { Suspense } from "react";
 import { NavLinks, NavList } from "@/components/NavLinks";
+import { NotificationBell } from "@/components/NotificationBell";
 import headerStyles from "@/components/StaffHeader.module.css";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getMe } from "@/lib/me";
 import { signOut } from "../login/actions";
+import { unreadCount } from "./notifications/actions";
 import styles from "./staff.module.css";
 
 export default function StaffLayout({ children }: LayoutProps<"/">) {
@@ -12,11 +14,16 @@ export default function StaffLayout({ children }: LayoutProps<"/">) {
     <>
       <header className={headerStyles.bar}>
         <div className={headerStyles.inner}>
-          <Suspense fallback={<span className={headerStyles.company}>sitequote</span>}>
+          <Suspense
+            fallback={<span className={headerStyles.company}>sitequote</span>}
+          >
             <Company />
           </Suspense>
           <Suspense fallback={<NavList pathname={null} />}>
             <NavLinks />
+          </Suspense>
+          <Suspense fallback={null}>
+            <Bell />
           </Suspense>
           <Suspense fallback={null}>
             <User />
@@ -41,8 +48,14 @@ async function User() {
         {me.name} <span className="muted">{ROLE_LABELS[me.role]}</span>
       </span>
       <form action={signOut}>
-        <SubmitButton className={`button-quiet ${headerStyles.signOut}`}>로그아웃</SubmitButton>
+        <SubmitButton className={`button-quiet ${headerStyles.signOut}`}>
+          로그아웃
+        </SubmitButton>
       </form>
     </div>
   );
+}
+
+async function Bell() {
+  return <NotificationBell initialUnread={await unreadCount()} />;
 }

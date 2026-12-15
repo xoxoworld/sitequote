@@ -19,10 +19,16 @@ export default function QuotesPage({ searchParams }: PageProps<"/quotes">) {
   );
 }
 
-async function QuoteTable({ searchParams }: Pick<PageProps<"/quotes">, "searchParams">) {
+async function QuoteTable({
+  searchParams,
+}: Pick<PageProps<"/quotes">, "searchParams">) {
   const { cursor } = await searchParams;
-  const query = typeof cursor === "string" ? `?cursor=${encodeURIComponent(cursor)}` : "";
-  const page = await apiOrRedirect<Page<QuoteListItem>>("GET", `/quotes${query}`);
+  const query =
+    typeof cursor === "string" ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  const page = await apiOrRedirect<Page<QuoteListItem>>(
+    "GET",
+    `/quotes${query}`,
+  );
   if (page.items.length === 0 && !query) {
     return (
       <div className={styles.empty}>
@@ -52,8 +58,16 @@ async function QuoteTable({ searchParams }: Pick<PageProps<"/quotes">, "searchPa
                 <Link href={`/quotes/${q.id}`}>{q.number}</Link>
               </td>
               <td>{q.customerName}</td>
-              <td>{q.liveVersion ? <StatusBadge status={q.liveVersion.status} /> : <span className="muted">없음</span>}</td>
-              <td className="num">{q.liveVersion ? formatWon(q.liveVersion.total) : "—"}</td>
+              <td>
+                {q.liveVersion ? (
+                  <StatusBadge status={q.liveVersion.status} />
+                ) : (
+                  <span className="muted">없음</span>
+                )}
+              </td>
+              <td className="num">
+                {q.liveVersion ? formatWon(q.liveVersion.total) : "—"}
+              </td>
               <td className="tabular">{formatDate(q.createdAt)}</td>
             </tr>
           ))}
@@ -61,7 +75,10 @@ async function QuoteTable({ searchParams }: Pick<PageProps<"/quotes">, "searchPa
       </table>
       {page.nextCursor && (
         <p className={styles.more}>
-          <Link href={`/quotes?cursor=${encodeURIComponent(page.nextCursor)}`} className="button button-quiet">
+          <Link
+            href={`/quotes?cursor=${encodeURIComponent(page.nextCursor)}`}
+            className="button button-quiet"
+          >
             더 보기
           </Link>
         </p>

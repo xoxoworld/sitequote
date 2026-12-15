@@ -10,7 +10,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Server Actions are public endpoints: only well-formed ids reach the API's URL. */
 function versionPath(quoteId: string, versionNo: number): string {
-  if (!UUID.test(quoteId) || !Number.isInteger(versionNo) || versionNo < 1) throw new Error("Invalid quote reference");
+  if (!UUID.test(quoteId) || !Number.isInteger(versionNo) || versionNo < 1)
+    throw new Error("Invalid quote reference");
   return `/quotes/${quoteId}/versions/${versionNo}`;
 }
 
@@ -21,8 +22,14 @@ function settle(result: ApiResult<unknown>): string | null {
   return messageFor(result);
 }
 
-export async function saveContent(quoteId: string, versionNo: number, body: SaveContentBody): Promise<string | null> {
-  return settle(await api("PUT", `${versionPath(quoteId, versionNo)}/content`, body));
+export async function saveContent(
+  quoteId: string,
+  versionNo: number,
+  body: SaveContentBody,
+): Promise<string | null> {
+  return settle(
+    await api("PUT", `${versionPath(quoteId, versionNo)}/content`, body),
+  );
 }
 
 export async function moveVersion(
@@ -31,9 +38,13 @@ export async function moveVersion(
   action: "submit" | "approve" | "reject",
   reason?: string,
 ): Promise<string | null> {
-  if (!["submit", "approve", "reject"].includes(action)) throw new Error("Invalid action");
-  const body = action === "reject" ? { reason: String(reason ?? "") } : undefined;
-  return settle(await api("POST", `${versionPath(quoteId, versionNo)}/${action}`, body));
+  if (!["submit", "approve", "reject"].includes(action))
+    throw new Error("Invalid action");
+  const body =
+    action === "reject" ? { reason: String(reason ?? "") } : undefined;
+  return settle(
+    await api("POST", `${versionPath(quoteId, versionNo)}/${action}`, body),
+  );
 }
 
 export async function startNewVersion(quoteId: string): Promise<string | null> {
@@ -43,7 +54,11 @@ export async function startNewVersion(quoteId: string): Promise<string | null> {
   return settle(result);
 }
 
-export type SendResult = { error: string | null; linkUrl?: string; emailed?: boolean };
+export type SendResult = {
+  error: string | null;
+  linkUrl?: string;
+  emailed?: boolean;
+};
 
 /** Sends (or resends) the version to the customer: issues a link, and emails it when there is an address. */
 export async function sendVersion(
@@ -60,10 +75,21 @@ export async function sendVersion(
     email ? { customerEmail: email } : {},
   );
   const error = settle(result);
-  return result.ok ? { error: null, linkUrl: result.data.linkUrl, emailed: result.data.emailed } : { error };
+  return result.ok
+    ? {
+        error: null,
+        linkUrl: result.data.linkUrl,
+        emailed: result.data.emailed,
+      }
+    : { error };
 }
 
 /** Withdraws the version: its customer link stops working at once. */
-export async function withdrawVersion(quoteId: string, versionNo: number): Promise<string | null> {
-  return settle(await api("POST", `${versionPath(quoteId, versionNo)}/withdraw`));
+export async function withdrawVersion(
+  quoteId: string,
+  versionNo: number,
+): Promise<string | null> {
+  return settle(
+    await api("POST", `${versionPath(quoteId, versionNo)}/withdraw`),
+  );
 }

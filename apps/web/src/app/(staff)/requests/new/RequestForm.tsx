@@ -14,32 +14,65 @@ export function RequestForm() {
       <div className={styles.row}>
         <label className={styles.field}>
           <span>고객 이름</span>
-          <input name="customerName" defaultValue={v.customerName} required maxLength={50} />
+          <input
+            name="customerName"
+            defaultValue={v.customerName}
+            required
+            maxLength={50}
+          />
         </label>
         <label className={styles.field}>
           <span>전화번호</span>
-          <input name="customerPhone" defaultValue={v.customerPhone} required inputMode="tel" placeholder="010-1234-5678" />
+          <input
+            name="customerPhone"
+            defaultValue={v.customerPhone}
+            required
+            inputMode="tel"
+            placeholder="010-1234-5678"
+          />
         </label>
         <label className={styles.field}>
           <span>
             이메일 <span className="muted">선택</span>
           </span>
-          <input name="customerEmail" type="email" defaultValue={v.customerEmail} />
+          <input
+            name="customerEmail"
+            type="email"
+            defaultValue={v.customerEmail}
+          />
         </label>
       </div>
       <div className={styles.row}>
         <label className={styles.field}>
           <span>공사 지역</span>
-          <input name="region" defaultValue={v.region} required maxLength={50} placeholder="서울 강남구" />
+          <input
+            name="region"
+            defaultValue={v.region}
+            required
+            maxLength={50}
+            placeholder="서울 강남구"
+          />
         </label>
         <label className={styles.field}>
           <span>공사 분야</span>
-          <input name="category" defaultValue={v.category} required maxLength={50} placeholder="리모델링" />
+          <input
+            name="category"
+            defaultValue={v.category}
+            required
+            maxLength={50}
+            placeholder="리모델링"
+          />
         </label>
       </div>
       <label className={styles.field}>
         <span>공사 내용</span>
-        <textarea name="description" defaultValue={v.description} required maxLength={2000} rows={5} />
+        <textarea
+          name="description"
+          defaultValue={v.description}
+          required
+          maxLength={2000}
+          rows={5}
+        />
       </label>
       <div className={styles.actions}>
         <button type="submit" disabled={pending}>
