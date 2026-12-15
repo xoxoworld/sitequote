@@ -7,7 +7,10 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
+import { ApiProduces } from '@nestjs/swagger';
+import { attachment } from '../documents/documents.service.js';
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { VersionNoPipe } from '../common/version-no.pipe.js';
@@ -47,6 +50,22 @@ export class QuotesController {
     @Param('no', VersionNoPipe) no: number,
   ) {
     return this.quotes.getVersion(actor, id, no);
+  }
+
+  /** The accepted version's PDF. 409 while the queue is still rendering it. */
+  @Get('quotes/:id/versions/:no/pdf')
+  @ApiProduces('application/pdf')
+  async pdf(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', VersionNoPipe) no: number,
+  ): Promise<StreamableFile> {
+    const file = await this.quotes.pdf(actor, id, no);
+    return new StreamableFile(file.body, {
+      type: 'application/pdf',
+      disposition: attachment(file),
+      length: file.body.length,
+    });
   }
 
   /** Replaces a draft's items and validity; the server computes every amount. Author only. */

@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { DocumentsService } from '../documents/documents.service.js';
 import type { OutboxMessage } from '../generated/prisma/client.js';
 import { deriveLinkToken } from '../links/link-token.js';
 import { MAILER, type Mail, type Mailer } from '../mail/mailer.js';
@@ -33,6 +34,7 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService<Env, true>,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(QUEUE_CONNECTION) private readonly connection: Redis,
+    private readonly documents: DocumentsService,
   ) {}
 
   onModuleInit(): void {
@@ -60,7 +62,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Sends one message's email. A processed row is skipped, so a job that runs twice sends once.
+   * Runs one message: renders the PDF, or sends the email. A processed row is skipped, so a job
+   * that runs twice has one result.
    * A failure counts an attempt and rethrows, so the queue retries.
    */
   async process(outboxId: string): Promise<void> {
@@ -69,8 +72,12 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     });
     if (!row || row.processedAt) return;
     try {
-      const mail = await this.compose(row);
-      if (mail) await this.mailer.send(mail);
+      if (row.kind === 'quote_pdf') {
+        await this.documents.generate(row.tenantId, row.versionId);
+      } else {
+        const mail = await this.compose(row);
+        if (mail) await this.mailer.send(mail);
+      }
       await this.prisma.outboxMessage.update({
         where: { id: row.id },
         data: { processedAt: new Date() },

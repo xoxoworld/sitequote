@@ -4,6 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { PublicNotice, PublicQuoteView } from '@sitequote/shared';
+import {
+  DocumentsService,
+  pdfState,
+  type PdfFile,
+} from '../documents/documents.service.js';
+import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CustomerAction } from '../quotes/quote-state.js';
 import { isoDate, itemView, won } from '../quotes/quote-views.js';
@@ -29,6 +35,8 @@ export class PublicLinksService {
     private readonly tenantDb: TenantDb,
     private readonly quotes: QuotesService,
     private readonly expiry: ExpiryService,
+    private readonly outbox: OutboxService,
+    private readonly documents: DocumentsService,
   ) {}
 
   /**
@@ -86,8 +94,19 @@ export class PublicLinksService {
             userAgent: meta.userAgent?.slice(0, 300),
           },
         );
-        if (action === 'accept') await this.snapshot(tx, link);
+        if (action === 'accept') {
+          await this.snapshot(tx, link);
+          // The PDF is rendered by the queue (spec §4.6), written with the acceptance.
+          await this.outbox.add(tx, {
+            tenantId: link.tenantId,
+            kind: 'quote_pdf',
+            versionId: link.versionId,
+            dedupeKey: 'once',
+            payload: {},
+          });
+        }
       });
+      if (action === 'accept') this.outbox.kick();
     } catch (err) {
       // Lost a race to the same decision: that decision stands, so answer as if it were ours.
       const repeat =
@@ -96,6 +115,12 @@ export class PublicLinksService {
       if (!repeat) throw err;
     }
     return this.read(link);
+  }
+
+  /** The accepted quote's PDF through the link; a revoked link is 404 like everywhere else. */
+  async pdf(token: string): Promise<PdfFile> {
+    const link = await this.resolve(token);
+    return this.documents.download(link.tenantId, link.versionId);
   }
 
   /** Whether the version's last change was this customer decision. */
@@ -201,6 +226,7 @@ export class PublicLinksService {
       status: version.status,
       notice,
       decidedAt: version.transitions[0]?.createdAt ?? null,
+      pdf: await pdfState(db, version.id),
     };
   }
 

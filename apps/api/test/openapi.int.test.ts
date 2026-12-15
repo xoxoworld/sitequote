@@ -42,6 +42,18 @@ describe('openapi and errors', () => {
     );
   });
 
+  it('lists the pdf routes', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200);
+    expect(Object.keys(res.body.paths)).toEqual(
+      expect.arrayContaining([
+        '/v1/quotes/{id}/versions/{no}/pdf',
+        '/v1/public/links/{token}/pdf',
+      ]),
+    );
+  });
+
   it('serves the Swagger UI at /docs', async () => {
     const res = await request(app.getHttpServer()).get('/docs').expect(200);
     expect(res.text).toMatch(/swagger/i);
