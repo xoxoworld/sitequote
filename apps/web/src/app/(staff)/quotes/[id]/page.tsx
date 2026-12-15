@@ -91,9 +91,21 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
           quoteId={id}
           versionNo={versionNo}
           allowed={version.allowedActions}
-          canStartNewVersion={quote.canStartNewVersion && version.status === "ready_to_send"}
+          canStartNewVersion={quote.canStartNewVersion && versionNo === latest.versionNo}
+          customerEmail={quote.request.customerEmail}
         />
       </div>
+      {version.status === "accepted" && (
+        <p className={styles.pdf}>
+          {version.pdf === "ready" ? (
+            <a className="button" href={`/files/quotes/${id}/${versionNo}`} download>
+              PDF 내려받기
+            </a>
+          ) : (
+            <span className="muted">PDF 준비 중입니다. 잠시 후 새로 고침하세요.</span>
+          )}
+        </p>
+      )}
       </UnsavedChangesProvider>
 
       <section className={styles.history}>

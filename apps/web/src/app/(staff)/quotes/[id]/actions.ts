@@ -42,3 +42,28 @@ export async function startNewVersion(quoteId: string): Promise<string | null> {
   if (result.ok) redirect(`/quotes/${quoteId}?v=${result.data.versionNo}`);
   return settle(result);
 }
+
+export type SendResult = { error: string | null; linkUrl?: string; emailed?: boolean };
+
+/** Sends (or resends) the version to the customer: issues a link, and emails it when there is an address. */
+export async function sendVersion(
+  quoteId: string,
+  versionNo: number,
+  mode: "send" | "resend",
+  customerEmail?: string,
+): Promise<SendResult> {
+  if (mode !== "send" && mode !== "resend") throw new Error("Invalid action");
+  const email = String(customerEmail ?? "").trim();
+  const result = await api<{ linkUrl: string; emailed: boolean }>(
+    "POST",
+    `${versionPath(quoteId, versionNo)}/${mode}`,
+    email ? { customerEmail: email } : {},
+  );
+  const error = settle(result);
+  return result.ok ? { error: null, linkUrl: result.data.linkUrl, emailed: result.data.emailed } : { error };
+}
+
+/** Withdraws the version: its customer link stops working at once. */
+export async function withdrawVersion(quoteId: string, versionNo: number): Promise<string | null> {
+  return settle(await api("POST", `${versionPath(quoteId, versionNo)}/withdraw`));
+}

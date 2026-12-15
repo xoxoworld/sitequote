@@ -9,6 +9,8 @@ export function messageFor(result: ApiResult<unknown>): string | null {
   if (m === "Version is not editable") return "이 버전은 더 이상 고칠 수 없습니다.";
   if (m === "Add at least one item before submitting") return "항목을 하나 이상 저장한 뒤 승인 요청하세요.";
   if (m === "A new version can't be started now") return "지금은 새 버전을 만들 수 없습니다.";
+  if (m === "Validity has passed; start a new version") return "유효기간이 지났습니다. 새 버전을 만들어 보내세요.";
+  if (m.startsWith("customerEmail")) return "이메일 주소를 확인해 주세요.";
   if (m.startsWith("validUntil")) return "유효기한은 오늘 이후 날짜여야 합니다.";
   if (m.startsWith("The total may not exceed")) return "합계는 1조 원을 넘을 수 없습니다.";
   return m;

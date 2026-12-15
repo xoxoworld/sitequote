@@ -61,3 +61,17 @@ describe("customerMessageFor", () => {
     );
   });
 });
+
+describe("messageFor (sending)", () => {
+  it("validity passed asks for a new version", () => {
+    expect(messageFor({ ok: false, status: 409, message: "Validity has passed; start a new version" })).toBe(
+      "유효기간이 지났습니다. 새 버전을 만들어 보내세요.",
+    );
+  });
+
+  it("a bad email is said in Korean", () => {
+    expect(messageFor({ ok: false, status: 400, message: "customerEmail must be an email" })).toBe(
+      "이메일 주소를 확인해 주세요.",
+    );
+  });
+});
