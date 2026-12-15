@@ -1,0 +1,80 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Req,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Public } from '@nestjs/authentication';
+import { Throttle, minutes } from '@nestjs/throttler';
+import type { Request } from 'express';
+import { clientIp } from '../common/client-ip.js';
+import type { Env } from '../config/env.js';
+import { DeclineDto, RequestChangesDto } from './public-links.dto.js';
+import {
+  PublicLinksService,
+  type DecisionMeta,
+} from './public-links.service.js';
+
+/** The customer's link. No sign-in; 30 requests a minute per address. */
+@Public()
+@Throttle({ default: { limit: 30, ttl: minutes(1) } })
+@Controller('public/links/:token')
+export class PublicLinksController {
+  constructor(
+    private readonly links: PublicLinksService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  @Get()
+  view(@Param('token') token: string) {
+    return this.links.view(token);
+  }
+
+  /** Accepts the quote: this is the contract (spec §4.2). Once only. */
+  @Post('accept')
+  @HttpCode(200)
+  accept(@Param('token') token: string, @Req() req: Request) {
+    return this.links.decide(token, 'accept', undefined, this.meta(req));
+  }
+
+  @Post('request-changes')
+  @HttpCode(200)
+  requestChanges(
+    @Param('token') token: string,
+    @Body() body: RequestChangesDto,
+    @Req() req: Request,
+  ) {
+    return this.links.decide(
+      token,
+      'request_changes',
+      body.reason,
+      this.meta(req),
+    );
+  }
+
+  @Post('decline')
+  @HttpCode(200)
+  decline(
+    @Param('token') token: string,
+    @Body() body: DeclineDto,
+    @Req() req: Request,
+  ) {
+    const reason =
+      body.reason === 'other' ? `other: ${body.detail!}` : body.reason;
+    return this.links.decide(token, 'decline', reason, this.meta(req));
+  }
+
+  private meta(req: Request): DecisionMeta {
+    return {
+      clientIp: clientIp(
+        req,
+        this.config.get('WEB_PROXY_SECRET', { infer: true }),
+      ),
+      userAgent: req.get('user-agent'),
+    };
+  }
+}

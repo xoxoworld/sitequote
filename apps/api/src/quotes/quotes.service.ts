@@ -281,7 +281,7 @@ export class QuotesService {
               : 'Only the author can submit this version',
         );
       }
-      await this.move(tx, actor, version, action, {
+      await this.applyTransition(tx, actor, version, action, {
         reason,
         selfApproved: check.selfApproved,
       });
@@ -334,7 +334,7 @@ export class QuotesService {
         // An approved or withdrawn version is replaced; a customer's change request or an
         // expired version stays as the record of what happened.
         if (live.status === 'ready_to_send' || live.status === 'withdrawn') {
-          await this.move(tx, actor, live, 'supersede', {
+          await this.applyTransition(tx, actor, live, 'supersede', {
             selfApproved: false,
           });
         }
@@ -416,7 +416,9 @@ export class QuotesService {
       ) {
         throw new ConflictException('Validity has passed; start a new version');
       }
-      await this.move(tx, actor, version, action, { selfApproved: false });
+      await this.applyTransition(tx, actor, version, action, {
+        selfApproved: false,
+      });
       const quote = await tx.quote.findFirstOrThrow({
         where: { id: quoteId },
         select: { requestId: true },
@@ -468,7 +470,9 @@ export class QuotesService {
     return db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
       this.requireStaffAction('withdraw', actor, version);
-      await this.move(tx, actor, version, 'withdraw', { selfApproved: false });
+      await this.applyTransition(tx, actor, version, 'withdraw', {
+        selfApproved: false,
+      });
       const linkId = await this.links.revokeActive(tx, version.id);
       if (linkId) {
         await this.audit.record(tx, actor, 'quote.link_withdrawn', linkId, {
@@ -498,15 +502,21 @@ export class QuotesService {
 
   /**
    * One row of the transition table: the status check is the update's own condition, so of two
-   * racing requests exactly one changes the row and writes the history entry.
+   * racing requests exactly one changes the row and writes the history entry. The actor id is
+   * null when the customer or the server acted; customer actions also record where from.
    */
-  private async move(
+  async applyTransition(
     tx: TenantTx,
-    actor: Principal,
+    actor: { id: string | null; tenantId: string },
     version: { id: string; status: QuoteStatus },
     action: QuoteAction,
-    extra: { reason?: string; selfApproved: boolean },
-  ) {
+    extra: {
+      reason?: string;
+      selfApproved: boolean;
+      clientIp?: string;
+      userAgent?: string;
+    },
+  ): Promise<void> {
     const { to } = TRANSITIONS[action];
     // Conditional on the exact status read, so the history row names the real "from".
     const from = version.status;
@@ -538,6 +548,8 @@ export class QuotesService {
         toStatus: to,
         reason: extra.reason ?? null,
         selfApproved: extra.selfApproved,
+        clientIp: extra.clientIp ?? null,
+        userAgent: extra.userAgent ?? null,
       },
     });
   }

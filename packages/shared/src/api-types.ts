@@ -118,3 +118,24 @@ export type SaveContentBody = {
     note?: string;
   }[];
 };
+
+/** Why the customer can no longer decide on this link, if they can't. */
+export type PublicNotice = "newer_version" | "expired" | "declined";
+
+/** What a customer sees through their link, without signing in. */
+export type PublicQuoteView<D = string> = {
+  quoteNumber: string;
+  versionNo: number;
+  companyName: string;
+  customerName: string;
+  /** YYYY-MM-DD */
+  validUntil: string;
+  items: ItemView[];
+  subtotal: number;
+  vat: number;
+  total: number;
+  status: QuoteStatus;
+  notice: PublicNotice | null;
+  /** When the customer accepted, asked for changes or declined. */
+  decidedAt: D | null;
+};
