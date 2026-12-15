@@ -10,6 +10,7 @@ import {
   type PdfFile,
 } from '../documents/documents.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CustomerAction } from '../quotes/quote-state.js';
 import { isoDate, itemView, won } from '../quotes/quote-views.js';
@@ -37,6 +38,7 @@ export class PublicLinksService {
     private readonly expiry: ExpiryService,
     private readonly outbox: OutboxService,
     private readonly documents: DocumentsService,
+    private readonly bus: NotificationBus,
   ) {}
 
   /**
@@ -77,12 +79,12 @@ export class PublicLinksService {
     await this.expireIfOverdue(link);
     const db = this.tenantDb.for(link.tenantId);
     try {
-      await db.$transaction(async (tx) => {
+      const pushed = await db.$transaction(async (tx) => {
         const version = await tx.quoteVersion.findFirstOrThrow({
           where: { id: link.versionId },
         });
-        if (await this.alreadyDecided(tx, link.versionId, action)) return;
-        await this.quotes.applyTransition(
+        if (await this.alreadyDecided(tx, link.versionId, action)) return null;
+        const userIds = await this.quotes.applyTransition(
           tx,
           { id: null, tenantId: link.tenantId },
           version,
@@ -105,7 +107,9 @@ export class PublicLinksService {
             payload: {},
           });
         }
+        return { userIds, quoteId: version.quoteId };
       });
+      if (pushed) this.bus.publish(pushed);
       if (action === 'accept') this.outbox.kick();
     } catch (err) {
       // Lost a race to the same decision: that decision stands, so answer as if it were ours.

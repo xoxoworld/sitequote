@@ -17,6 +17,7 @@ import { normalizeEmail } from '../auth/normalize-email.js';
 import { LinksService } from '../links/links.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationBus } from '../notifications/notification-bus.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
@@ -69,6 +70,7 @@ export class QuotesService {
     private readonly audit: AuditService,
     private readonly documents: DocumentsService,
     private readonly notifications: NotificationsService,
+    private readonly bus: NotificationBus,
   ) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
@@ -292,7 +294,8 @@ export class QuotesService {
     reason?: string,
   ): Promise<VersionSummary<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
-    return db.$transaction(async (tx) => {
+    let notified: string[] = [];
+    const summary = await db.$transaction(async (tx) => {
       const version = await this.findVersion(tx, quoteId, versionNo);
       const approverCount = await this.countApprovers(tx);
       const check = checkActor(action, actor, version, approverCount);
@@ -305,7 +308,7 @@ export class QuotesService {
               : 'Only the author can submit this version',
         );
       }
-      await this.applyTransition(tx, actor, version, action, {
+      notified = await this.applyTransition(tx, actor, version, action, {
         reason,
         selfApproved: check.selfApproved,
       });
@@ -327,6 +330,8 @@ export class QuotesService {
       });
       return versionSummary(updated);
     });
+    this.bus.publish({ userIds: notified, quoteId });
+    return summary;
   }
 
   /**

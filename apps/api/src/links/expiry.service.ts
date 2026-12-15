@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { addDays, seoulDate } from '../quotes/quote-number.js';
 import { isoDate } from '../quotes/quote-views.js';
@@ -25,6 +26,7 @@ export class ExpiryService {
     private readonly quotes: QuotesService,
     private readonly outbox: OutboxService,
     private readonly notifications: NotificationsService,
+    private readonly bus: NotificationBus,
   ) {}
 
   /** Expires every sent version whose validity has passed; returns how many. */
@@ -104,18 +106,19 @@ export class ExpiryService {
   /** Staff side of the reminder: every author of a sent version ending in three days. */
   private async remindAuthors(target: string): Promise<void> {
     const due = await this.prisma.$queryRaw<
-      { id: string; tenant_id: string; author_id: string }[]
+      { id: string; tenant_id: string; author_id: string; quote_id: string }[]
     >`
-      SELECT id, tenant_id, author_id FROM quote_versions
+      SELECT id, tenant_id, author_id, quote_id FROM quote_versions
       WHERE status = 'sent' AND valid_until = ${target}::date`;
     for (const v of due) {
-      await this.tenantDb.for(v.tenant_id).$transaction((tx) =>
+      const userIds = await this.tenantDb.for(v.tenant_id).$transaction((tx) =>
         this.notifications.recordExpiringSoon(tx, {
           tenantId: v.tenant_id,
           versionId: v.id,
           authorId: v.author_id,
         }),
       );
+      this.bus.publish({ userIds, quoteId: v.quote_id });
     }
   }
 }
