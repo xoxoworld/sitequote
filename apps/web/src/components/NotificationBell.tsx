@@ -36,6 +36,8 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const [unread, setUnread] = useState(initialUnread);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationView[] | null>(null);
+  // Whether the socket is joined (tests wait on it; nothing visible depends on it).
+  const [connected, setConnected] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   // What the socket handler needs to know now, kept current outside render.
   const live = useRef({ open, pathname });
@@ -74,6 +76,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
       });
       socket.on("ready", () => {
         failures = 0;
+        setConnected(true);
       });
       socket.on("notification", ({ quoteId }: { quoteId: string }) => {
         void reload();
@@ -81,6 +84,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
       });
       // The server closed it (a refused ticket, or the periodic re-check): come back later.
       socket.on("disconnect", (reason) => {
+        setConnected(false);
         if (reason !== "io server disconnect" || stopped) return;
         failures += 1;
         setTimeout(
@@ -138,7 +142,11 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   }
 
   return (
-    <div className={styles.root} ref={root}>
+    <div
+      className={styles.root}
+      ref={root}
+      data-connected={connected || undefined}
+    >
       <button
         type="button"
         className={styles.bell}
