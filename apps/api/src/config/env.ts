@@ -63,8 +63,38 @@ const envSchema = z
       .string()
       .regex(/^[a-z0-9_-]+$/)
       .default('sitequote'),
+    // S3-compatible file storage: SeaweedFS locally (docker compose), Cloudflare R2 in production.
+    S3_ENDPOINT: z
+      .string()
+      .regex(/^https?:\/\//, 'must be an http(s) URL')
+      .default('http://localhost:8333'),
+    S3_REGION: z.string().min(1).default('auto'),
+    S3_BUCKET: z
+      .string()
+      .regex(
+        /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+        'must be a valid bucket name',
+      )
+      .default('sitequote'),
+    // Development defaults only; production must set real keys.
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    // Key prefix for every stored file ("" or ending in "/"); tests use one per app.
+    STORAGE_PREFIX: z
+      .string()
+      .regex(/^([A-Za-z0-9_-]+\/)*$/, 'must be empty or end with /')
+      .default(''),
   })
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production') {
+      for (const key of ['S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const)
+        if (!env[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'is required in production',
+          });
+    }
     if (env.MAIL_DRIVER !== 'resend') return;
     if (!env.RESEND_API_KEY)
       ctx.addIssue({
@@ -80,14 +110,20 @@ const envSchema = z
       });
   });
 
-export type Env = z.output<typeof envSchema>;
+const withDevKeys = envSchema.transform((env) => ({
+  ...env,
+  S3_ACCESS_KEY_ID: env.S3_ACCESS_KEY_ID ?? 'dev',
+  S3_SECRET_ACCESS_KEY: env.S3_SECRET_ACCESS_KEY ?? 'dev',
+}));
+
+export type Env = z.output<typeof withDevKeys>;
 
 /**
  * Validates process env at boot (ConfigModule `validate`). Throws one error that names
  * every bad variable, so a misconfigured deploy fails fast instead of starting on defaults.
  */
 export function parseEnv(raw: Record<string, unknown>): Env {
-  const result = envSchema.safeParse(raw);
+  const result = withDevKeys.safeParse(raw);
   if (result.success) return result.data;
   const problems = result.error.issues.map(
     (i) => `${i.path.join('.')}: ${i.message}`,

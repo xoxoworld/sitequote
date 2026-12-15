@@ -15,6 +15,7 @@ export async function createTestApp(
     MAIL_DRIVER: 'memory',
     WORKER_ENABLED: 'false',
     QUEUE_PREFIX: `test-${crypto.randomUUID()}`,
+    STORAGE_PREFIX: `test-${crypto.randomUUID()}/`,
     ...env,
   });
   vi.resetModules();

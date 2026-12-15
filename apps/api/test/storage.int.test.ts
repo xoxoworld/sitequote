@@ -1,0 +1,101 @@
+import type { INestApplication } from '@nestjs/common';
+import {
+  DeleteBucketCommand,
+  DeleteObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import request from 'supertest';
+import type { StorageService } from '../src/storage/storage.service.js';
+import { createTestApp } from './helpers/app.js';
+
+/** The app's own StorageService (createTestApp re-imports the modules). */
+const storageOf = async (app: INestApplication): Promise<StorageService> =>
+  app.get((await import('../src/storage/storage.service.js')).StorageService);
+
+describe('storage', () => {
+  let app: INestApplication;
+  let restoreEnv: () => void;
+  let storage: StorageService;
+
+  beforeAll(async () => {
+    ({ app, restoreEnv } = await createTestApp());
+    storage = await storageOf(app);
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+  });
+
+  it('put then get returns the same bytes', async () => {
+    const key = storage.keyFor('pdf', 'a', 'b.pdf');
+    const body = Buffer.from('%PDF-1.7 한글');
+    await storage.put(key, body, 'application/pdf');
+    expect(await storage.get(key)).toEqual(body);
+  });
+
+  it('get of a missing key is null', async () => {
+    expect(await storage.get(storage.keyFor('missing', 'x.pdf'))).toBeNull();
+  });
+
+  it('keys carry the test prefix', () => {
+    expect(storage.keyFor('pdf', 't', 'v.pdf')).toMatch(
+      /^test-[0-9a-f-]+\/pdf\/t\/v\.pdf$/,
+    );
+  });
+});
+
+describe('storage with a bucket that does not exist yet', () => {
+  const bucket = `sq-test-${crypto.randomUUID().slice(0, 8)}`;
+  let app: INestApplication;
+  let restoreEnv: () => void;
+
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+    const s3 = new S3Client({
+      endpoint: 'http://localhost:8333',
+      region: 'auto',
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'dev', secretAccessKey: 'dev' },
+    });
+    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'k' }));
+    await s3.send(new DeleteBucketCommand({ Bucket: bucket }));
+  });
+
+  it('the first put creates the bucket', async () => {
+    ({ app, restoreEnv } = await createTestApp({
+      S3_BUCKET: bucket,
+      STORAGE_PREFIX: '',
+    }));
+    const storage = await storageOf(app);
+    await storage.put('k', Buffer.from('x'), 'text/plain');
+    expect(await storage.get('k')).toEqual(Buffer.from('x'));
+  });
+});
+
+describe('with S3 down', () => {
+  let app: INestApplication | undefined;
+  let restoreEnv: (() => void) | undefined;
+
+  afterAll(async () => {
+    await Promise.race([
+      app?.close(),
+      new Promise((r) => setTimeout(r, 3_000)),
+    ]);
+    restoreEnv?.();
+  });
+
+  it('the app boots and answers live; a put fails', async () => {
+    const started = createTestApp({ S3_ENDPOINT: 'http://127.0.0.1:1' });
+    const result = await Promise.race([
+      started,
+      new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 5_000)),
+    ]);
+    expect(result).not.toBe('timeout');
+    ({ app, restoreEnv } = result as Awaited<typeof started>);
+    await request(app.getHttpServer()).get('/v1/health/live').expect(200);
+    await expect(
+      (await storageOf(app)).put('k', Buffer.from('x'), 'text/plain'),
+    ).rejects.toThrow();
+  }, 30_000);
+});

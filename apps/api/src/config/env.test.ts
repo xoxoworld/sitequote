@@ -27,6 +27,12 @@ describe('parseEnv', () => {
       MAIL_DRIVER: 'log',
       WORKER_ENABLED: true,
       QUEUE_PREFIX: 'sitequote',
+      S3_ENDPOINT: 'http://localhost:8333',
+      S3_REGION: 'auto',
+      S3_BUCKET: 'sitequote',
+      S3_ACCESS_KEY_ID: 'dev',
+      S3_SECRET_ACCESS_KEY: 'dev',
+      STORAGE_PREFIX: '',
     });
   });
 
@@ -140,5 +146,20 @@ describe('parseEnv', () => {
     expect(() => parseEnv(valid({ PUBLIC_WEB_URL: 'https://x.kr/' }))).toThrow(
       /PUBLIC_WEB_URL/,
     );
+  });
+
+  it('S3 keys are required in production', () => {
+    expect(() => parseEnv(valid({ NODE_ENV: 'production' }))).toThrow(
+      /S3_ACCESS_KEY_ID[\s\S]*S3_SECRET_ACCESS_KEY/,
+    );
+    expect(
+      parseEnv(
+        valid({
+          NODE_ENV: 'production',
+          S3_ACCESS_KEY_ID: 'key',
+          S3_SECRET_ACCESS_KEY: 'secret',
+        }),
+      ).S3_ACCESS_KEY_ID,
+    ).toBe('key');
   });
 });

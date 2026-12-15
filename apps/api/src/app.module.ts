@@ -20,6 +20,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 
 @Module({
@@ -69,6 +70,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     }),
     PrismaModule,
     RedisModule,
+    StorageModule,
     TenancyModule,
     HealthModule,
     AuditModule,
