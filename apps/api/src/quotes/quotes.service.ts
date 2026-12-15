@@ -29,6 +29,7 @@ import {
 import {
   allowedActions,
   checkActor,
+  fromStatuses,
   type QuoteAction,
   TRANSITIONS,
 } from './quote-state.js';
@@ -255,7 +256,7 @@ export class QuotesService {
     actor: Principal,
     quoteId: string,
     versionNo: number,
-    action: Exclude<QuoteAction, 'supersede'>,
+    action: 'submit' | 'approve' | 'reject',
     reason?: string,
   ): Promise<VersionSummary<Date>> {
     const db = this.tenantDb.for(actor.tenantId);
@@ -385,11 +386,15 @@ export class QuotesService {
     action: QuoteAction,
     extra: { reason?: string; selfApproved: boolean },
   ) {
-    const { from, to } = TRANSITIONS[action];
-    const { count } = await tx.quoteVersion.updateMany({
-      where: { id: version.id, status: from },
-      data: { status: to },
-    });
+    const { to } = TRANSITIONS[action];
+    // Conditional on the exact status read, so the history row names the real "from".
+    const from = version.status;
+    const { count } = fromStatuses(action).includes(from)
+      ? await tx.quoteVersion.updateMany({
+          where: { id: version.id, status: from },
+          data: { status: to },
+        })
+      : { count: 0 };
     if (count === 0) {
       const current = await tx.quoteVersion.findFirst({
         where: { id: version.id },
@@ -452,9 +457,10 @@ export class QuotesService {
       items: version.items.map(itemView),
       history: version.transitions.map(historyView),
       allowedActions: allowedActions(
-        version,
+        { ...version, validUntil: isoDate(version.validUntil) },
         actor,
         await this.countApprovers(db),
+        seoulDate(new Date()),
       ),
     };
   }

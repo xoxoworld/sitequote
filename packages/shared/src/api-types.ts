@@ -30,7 +30,14 @@ export type QuoteRequestView<D = string> = {
 };
 
 /** What the caller may do with a version; the screen shows exactly these. */
-export type VersionAction = "edit" | "submit" | "approve" | "reject";
+export type VersionAction =
+  | "edit"
+  | "submit"
+  | "approve"
+  | "reject"
+  | "send"
+  | "withdraw"
+  | "resend";
 
 export type VersionSummary<D = string> = {
   versionNo: number;
