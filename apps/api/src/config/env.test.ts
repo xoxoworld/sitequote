@@ -32,6 +32,7 @@ describe('parseEnv', () => {
       S3_BUCKET: 'sitequote',
       S3_ACCESS_KEY_ID: 'dev',
       S3_SECRET_ACCESS_KEY: 'dev',
+      S3_TIMEOUT_MS: 15000,
       STORAGE_PREFIX: '',
     });
   });

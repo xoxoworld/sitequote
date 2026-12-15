@@ -4,6 +4,8 @@ import {
   DeleteObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import type { StorageService } from '../src/storage/storage.service.js';
 import { createTestApp } from './helpers/app.js';
@@ -98,4 +100,39 @@ describe('with S3 down', () => {
       (await storageOf(app)).put('k', Buffer.from('x'), 'text/plain'),
     ).rejects.toThrow();
   }, 30_000);
+});
+
+describe('with S3 that accepts connections and never answers', () => {
+  let app: INestApplication | undefined;
+  let restoreEnv: (() => void) | undefined;
+  const stalled = createServer(() => {
+    /* never responds */
+  });
+
+  beforeAll(async () => {
+    await new Promise<void>((r) => stalled.listen(0, '127.0.0.1', r));
+  });
+  afterAll(async () => {
+    await Promise.race([
+      app?.close(),
+      new Promise((r) => setTimeout(r, 3_000)),
+    ]);
+    restoreEnv?.();
+    stalled.closeAllConnections();
+    await new Promise((r) => stalled.close(r));
+  });
+
+  it('a put gives up instead of hanging the worker', async () => {
+    const { port } = stalled.address() as AddressInfo;
+    ({ app, restoreEnv } = await createTestApp({
+      S3_ENDPOINT: `http://127.0.0.1:${port}`,
+      S3_TIMEOUT_MS: '300',
+    }));
+    const storage = await storageOf(app);
+    const started = Date.now();
+    await expect(
+      storage.put('k', Buffer.from('x'), 'text/plain'),
+    ).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(8_000);
+  }, 20_000);
 });

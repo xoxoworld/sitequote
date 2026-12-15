@@ -35,6 +35,7 @@ export class StorageService implements OnModuleDestroy {
   constructor(config: ConfigService<Env, true>) {
     this.bucket = config.get('S3_BUCKET', { infer: true });
     this.prefix = config.get('STORAGE_PREFIX', { infer: true });
+    const timeout = config.get('S3_TIMEOUT_MS', { infer: true });
     this.s3 = new S3Client({
       endpoint: config.get('S3_ENDPOINT', { infer: true }),
       region: config.get('S3_REGION', { infer: true }),
@@ -43,6 +44,15 @@ export class StorageService implements OnModuleDestroy {
         accessKeyId: config.get('S3_ACCESS_KEY_ID', { infer: true }),
         secretAccessKey: config.get('S3_SECRET_ACCESS_KEY', { infer: true }),
       },
+      // A storage that accepts the connection and then stalls must not hang the queue worker
+      // (one job at a time) or a download: give up, and let the SDK and the queue retry.
+      requestHandler: {
+        connectionTimeout: Math.min(timeout, 5_000),
+        requestTimeout: timeout,
+        // requestTimeout alone only logs a warning; socketTimeout is what ends the request.
+        socketTimeout: timeout,
+      },
+      maxAttempts: 3,
       // SeaweedFS and R2 don't take the SDK's default CRC checksums on every request.
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',

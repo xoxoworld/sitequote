@@ -134,4 +134,4 @@ ready_to_send ──send──▶ sent ──accept─────────�
 - **파일 저장소:** S3 호환 저장소에 둡니다(로컬 · CI는 SeaweedFS, 운영은 Cloudflare R2). 버킷은 공개하지 않고, 웹이 API에서 받아 그대로 전달합니다. 버킷 확인은 첫 저장 때 하므로 저장소가 꺼져 있어도 API는 시작됩니다.
 - **링크 주소 보호:** `/q/*` 응답에는 `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, `Cache-Control: no-store`를 붙여 링크가 다른 사이트로 새거나 검색에 잡히지 않게 합니다. 형식이 틀린 토큰은 API까지 가지 않습니다.
 - **휴대폰:** 600px 이하에서는 항목을 한 줄씩(이름 · 금액, 아래에 규격 · 수량 × 단가) 보여 줘 금액이 화면 밖으로 밀리지 않습니다.
-- **환경 변수:** `S3_ENDPOINT`(기본 `http://localhost:8333`), `S3_REGION`(기본 `auto`), `S3_BUCKET`(기본 `sitequote`), `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY`(운영에서는 필수), `STORAGE_PREFIX`(테스트용 키 앞부분).
+- **환경 변수:** `S3_ENDPOINT`(기본 `http://localhost:8333`), `S3_REGION`(기본 `auto`), `S3_BUCKET`(기본 `sitequote`), `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY`(운영에서는 필수), `S3_TIMEOUT_MS`(요청 하나의 제한 시간, 기본 15초), `STORAGE_PREFIX`(테스트용 키 앞부분). 저장소가 응답 없이 멈춰도 제한 시간이 지나면 포기하고 다시 시도하며, 재시도를 다 쓴 작업도 30분 뒤 다시 큐에 넣습니다.

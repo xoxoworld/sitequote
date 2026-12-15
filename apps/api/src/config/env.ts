@@ -79,6 +79,13 @@ const envSchema = z
     // Development defaults only; production must set real keys.
     S3_ACCESS_KEY_ID: z.string().min(1).optional(),
     S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    // How long one storage request may take before it is given up (and retried by the SDK).
+    S3_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(120_000)
+      .default(15_000),
     // Key prefix for every stored file ("" or ending in "/"); tests use one per app.
     STORAGE_PREFIX: z
       .string()
