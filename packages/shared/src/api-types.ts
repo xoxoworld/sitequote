@@ -144,3 +144,28 @@ export type PublicQuoteView<D = string> = {
   decidedAt: D | null;
   pdf: PdfState;
 };
+
+/** What a staff notification is about (spec §4.5). */
+export type NotificationKind =
+  | "submitted"
+  | "approved"
+  | "rejected"
+  | "customer_accepted"
+  | "customer_requested_changes"
+  | "customer_declined"
+  | "expiring_soon";
+
+export type NotificationView<D = string> = {
+  id: string;
+  kind: NotificationKind;
+  quoteId: string;
+  quoteNumber: string;
+  versionNo: number;
+  customerName: string;
+  /** The staff member who acted; null for the customer or the server. */
+  actorName: string | null;
+  createdAt: D;
+  readAt: D | null;
+};
+
+export type UnreadCount = { unread: number };

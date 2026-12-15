@@ -54,6 +54,20 @@ describe('openapi and errors', () => {
     );
   });
 
+  it('lists the notification routes', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/docs-json')
+      .expect(200);
+    expect(Object.keys(res.body.paths)).toEqual(
+      expect.arrayContaining([
+        '/v1/notifications',
+        '/v1/notifications/unread-count',
+        '/v1/notifications/{id}/read',
+        '/v1/notifications/read-all',
+      ]),
+    );
+  });
+
   it('serves the Swagger UI at /docs', async () => {
     const res = await request(app.getHttpServer()).get('/docs').expect(200);
     expect(res.text).toMatch(/swagger/i);

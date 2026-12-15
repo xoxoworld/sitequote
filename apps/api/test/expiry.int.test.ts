@@ -150,4 +150,26 @@ describe('expiry', () => {
     await expiry.remindDue(NOW);
     expect(await prisma.outboxMessage.count()).toBe(0);
   });
+
+  it('the staff reminder notifies the author once per version, also without a customer email', async () => {
+    const v = await seedVersion(prisma, 'a', {
+      status: 'sent',
+      validUntil: '2027-01-13',
+      customerEmail: null,
+    });
+    await seedVersion(prisma, 'b', {
+      status: 'sent',
+      validUntil: '2027-01-14',
+    });
+    await expiry.remindDue(NOW);
+    await expiry.remindDue(NOW);
+    const rows = await prisma.notification.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: 'expiring_soon',
+      versionId: v.versionId,
+      recipientId: v.userId,
+      actorId: null,
+    });
+  });
 });
