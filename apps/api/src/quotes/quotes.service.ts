@@ -6,7 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { QuoteStatus } from '../generated/prisma/enums.js';
+import { AuditService } from '../audit/audit.service.js';
 import { isUniqueViolation } from '../auth/auth.service.js';
+import { normalizeEmail } from '../auth/normalize-email.js';
+import { LinksService } from '../links/links.service.js';
+import { OutboxService } from '../outbox/outbox.service.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
@@ -28,6 +32,7 @@ import {
 } from './quote-number.js';
 import {
   allowedActions,
+  canStartNewVersionFrom,
   checkActor,
   fromStatuses,
   type QuoteAction,
@@ -51,7 +56,12 @@ export const DEFAULT_VALID_DAYS = 30;
 
 @Injectable()
 export class QuotesService {
-  constructor(private readonly tenantDb: TenantDb) {}
+  constructor(
+    private readonly tenantDb: TenantDb,
+    private readonly links: LinksService,
+    private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
   async createFromRequest(
@@ -173,9 +183,7 @@ export class QuotesService {
     return {
       ...quote,
       versions: quote.versions.map(versionSummary),
-      canStartNewVersion: quote.versions.some(
-        (v) => v.status === 'ready_to_send',
-      ),
+      canStartNewVersion: canStartNewVersionFrom(quote.versions.at(-1)!.status),
     };
   }
 
@@ -316,13 +324,20 @@ export class QuotesService {
         });
         if (!quote) throw new NotFoundException();
         const live = await tx.quoteVersion.findFirst({
-          where: { quoteId, status: { in: LIVE_STATUSES } },
+          where: { quoteId },
+          orderBy: { versionNo: 'desc' },
           include: { items: { orderBy: { position: 'asc' } } },
         });
-        if (live?.status !== 'ready_to_send') {
+        if (!live || !canStartNewVersionFrom(live.status)) {
           throw new ConflictException("A new version can't be started now");
         }
-        await this.move(tx, actor, live, 'supersede', { selfApproved: false });
+        // An approved or withdrawn version is replaced; a customer's change request or an
+        // expired version stays as the record of what happened.
+        if (live.status === 'ready_to_send' || live.status === 'withdrawn') {
+          await this.move(tx, actor, live, 'supersede', {
+            selfApproved: false,
+          });
+        }
         const last = await tx.quoteVersion.aggregate({
           where: { quoteId },
           _max: { versionNo: true },
@@ -373,6 +388,112 @@ export class QuotesService {
       throw err;
     }
     return this.readVersion(db, actor, quoteId, versionNo);
+  }
+
+  /**
+   * Sends an approved version to the customer (send), or a withdrawn one again (resend): moves
+   * it to sent and issues a fresh link. When the request has an email (or one is given now),
+   * the link email is written to the outbox in the same transaction.
+   */
+  async sendToCustomer(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    action: 'send' | 'resend',
+    customerEmail?: string,
+  ): Promise<{
+    version: VersionSummary<Date>;
+    linkUrl: string;
+    emailed: boolean;
+  }> {
+    const db = this.tenantDb.for(actor.tenantId);
+    const result = await db.$transaction(async (tx) => {
+      const version = await this.findVersion(tx, quoteId, versionNo);
+      this.requireStaffAction(action, actor, version);
+      if (
+        action === 'resend' &&
+        isoDate(version.validUntil) < seoulDate(new Date())
+      ) {
+        throw new ConflictException('Validity has passed; start a new version');
+      }
+      await this.move(tx, actor, version, action, { selfApproved: false });
+      const quote = await tx.quote.findFirstOrThrow({
+        where: { id: quoteId },
+        select: { requestId: true },
+      });
+      if (customerEmail !== undefined) {
+        await tx.quoteRequest.update({
+          where: { id: quote.requestId },
+          data: { customerEmail: normalizeEmail(customerEmail) },
+        });
+      }
+      const request = await tx.quoteRequest.findFirstOrThrow({
+        where: { id: quote.requestId },
+        select: { customerEmail: true },
+      });
+      await this.links.revokeActive(tx, version.id);
+      const { linkId, linkUrl } = await this.links.issue(
+        tx,
+        actor.tenantId,
+        actor.id,
+        version.id,
+      );
+      const emailed = request.customerEmail !== null;
+      if (emailed) {
+        await this.outbox.add(tx, {
+          tenantId: actor.tenantId,
+          kind: 'quote_link_email',
+          versionId: version.id,
+          dedupeKey: linkId,
+          payload: { linkId },
+        });
+      }
+      const updated = await tx.quoteVersion.findFirstOrThrow({
+        where: { id: version.id },
+        include: WITH_AUTHOR,
+      });
+      return { version: versionSummary(updated), linkUrl, emailed };
+    });
+    if (result.emailed) this.outbox.kick();
+    return result;
+  }
+
+  /** Takes a sent version back: its link stops working at once. Recorded in the audit log. */
+  async withdraw(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<VersionSummary<Date>> {
+    const db = this.tenantDb.for(actor.tenantId);
+    return db.$transaction(async (tx) => {
+      const version = await this.findVersion(tx, quoteId, versionNo);
+      this.requireStaffAction('withdraw', actor, version);
+      await this.move(tx, actor, version, 'withdraw', { selfApproved: false });
+      const linkId = await this.links.revokeActive(tx, version.id);
+      if (linkId) {
+        await this.audit.record(tx, actor, 'quote.link_withdrawn', linkId, {
+          quoteId,
+          versionNo,
+        });
+      }
+      const updated = await tx.quoteVersion.findFirstOrThrow({
+        where: { id: version.id },
+        include: WITH_AUTHOR,
+      });
+      return versionSummary(updated);
+    });
+  }
+
+  private requireStaffAction(
+    action: 'send' | 'withdraw' | 'resend',
+    actor: Principal,
+    version: { authorId: string },
+  ): void {
+    if (!checkActor(action, actor, version, 0).allowed) {
+      throw new ForbiddenException(
+        'Only an owner or a manager can send a quote to the customer',
+      );
+    }
   }
 
   /**

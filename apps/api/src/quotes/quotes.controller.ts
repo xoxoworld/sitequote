@@ -12,6 +12,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { VersionNoPipe } from '../common/version-no.pipe.js';
 import { PageQueryDto } from '../common/page-query.dto.js';
+import { SendDto } from '../links/links.dto.js';
 import { RejectDto, SaveContentDto } from './quotes.dto.js';
 import { QuotesService } from './quotes.service.js';
 
@@ -97,5 +98,49 @@ export class QuotesController {
     @Body() body: RejectDto,
   ) {
     return this.quotes.transition(actor, id, no, 'reject', body.reason);
+  }
+
+  /** Owner or manager: sends the approved version to the customer as a link (and email). */
+  @Post('quotes/:id/versions/:no/send')
+  send(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', VersionNoPipe) no: number,
+    @Body() body: SendDto,
+  ) {
+    return this.quotes.sendToCustomer(
+      actor,
+      id,
+      no,
+      'send',
+      body.customerEmail,
+    );
+  }
+
+  /** Owner or manager: takes the link back; it stops working at once. */
+  @Post('quotes/:id/versions/:no/withdraw')
+  withdraw(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', VersionNoPipe) no: number,
+  ) {
+    return this.quotes.withdraw(actor, id, no);
+  }
+
+  /** Owner or manager: a withdrawn version goes out again with a new link, while still valid. */
+  @Post('quotes/:id/versions/:no/resend')
+  resend(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', VersionNoPipe) no: number,
+    @Body() body: SendDto,
+  ) {
+    return this.quotes.sendToCustomer(
+      actor,
+      id,
+      no,
+      'resend',
+      body.customerEmail,
+    );
   }
 }

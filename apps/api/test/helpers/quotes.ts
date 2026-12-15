@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { bearer } from './auth.js';
+import { addMember, companyWithMember } from './company.js';
 
 export const REQUEST_BODY = {
   customerName: '홍길동',
@@ -25,18 +26,23 @@ export const ITEMS = [
 export async function createRequest(
   server: App,
   token: string,
+  extra: Partial<Record<'customerEmail', string>> = {},
 ): Promise<string> {
   const res = await request(server)
     .post('/v1/quote-requests')
     .set(bearer(token))
-    .send(REQUEST_BODY)
+    .send({ ...REQUEST_BODY, ...extra })
     .expect(201);
   return res.body.id;
 }
 
 /** A request and its quote; returns the quote id. */
-export async function createQuote(server: App, token: string): Promise<string> {
-  const requestId = await createRequest(server, token);
+export async function createQuote(
+  server: App,
+  token: string,
+  extra: Partial<Record<'customerEmail', string>> = {},
+): Promise<string> {
+  const requestId = await createRequest(server, token, extra);
   const res = await request(server)
     .post(`/v1/quote-requests/${requestId}/quote`)
     .set(bearer(token))
@@ -60,3 +66,31 @@ export const saveContent = (
     .put(`/v1/quotes/${quoteId}/versions/${versionNo}/content`)
     .set(bearer(token))
     .send(body);
+
+/** Owner, manager and estimator; the estimator's version 1 is approved by the manager. */
+export async function readyToSend(
+  server: App,
+  opts: { customerEmail?: string } = {},
+) {
+  const { owner, member: manager } = await companyWithMember(server, 'manager');
+  const estimator = await addMember(
+    server,
+    owner.accessToken,
+    'estimator',
+    `est.${owner.email}`,
+  );
+  const quoteId = await createQuote(server, estimator.accessToken, opts);
+  await saveContent(server, estimator.accessToken, quoteId, 1, {
+    validUntil: inDays(14),
+    items: ITEMS,
+  }).expect(200);
+  await request(server)
+    .post(`/v1/quotes/${quoteId}/versions/1/submit`)
+    .set(bearer(estimator.accessToken))
+    .expect(201);
+  await request(server)
+    .post(`/v1/quotes/${quoteId}/versions/1/approve`)
+    .set(bearer(manager.accessToken))
+    .expect(201);
+  return { owner, manager, estimator, quoteId };
+}
