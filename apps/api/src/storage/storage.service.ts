@@ -1,0 +1,112 @@
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  CreateBucketCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import type { Env } from '../config/env.js';
+
+/** Missing object or bucket, as S3, SeaweedFS and R2 report it. */
+function isNotFound(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return (
+    e?.name === 'NoSuchKey' ||
+    e?.name === 'NotFound' ||
+    e?.name === 'NoSuchBucket' ||
+    e?.$metadata?.httpStatusCode === 404
+  );
+}
+
+/**
+ * Files in S3-compatible storage: SeaweedFS locally and in CI, Cloudflare R2 in production.
+ * Nothing here talks to S3 at boot: the bucket is checked on the first put, so the API starts
+ * (sign-in, quotes) while storage is down, and jobs that need it fail and retry.
+ */
+@Injectable()
+export class StorageService implements OnModuleDestroy {
+  private readonly s3: S3Client;
+  private readonly bucket: string;
+  private readonly prefix: string;
+  private bucketReady: Promise<void> | null = null;
+
+  constructor(config: ConfigService<Env, true>) {
+    this.bucket = config.get('S3_BUCKET', { infer: true });
+    this.prefix = config.get('STORAGE_PREFIX', { infer: true });
+    const timeout = config.get('S3_TIMEOUT_MS', { infer: true });
+    this.s3 = new S3Client({
+      endpoint: config.get('S3_ENDPOINT', { infer: true }),
+      region: config.get('S3_REGION', { infer: true }),
+      forcePathStyle: true,
+      credentials: {
+        accessKeyId: config.get('S3_ACCESS_KEY_ID', { infer: true }),
+        secretAccessKey: config.get('S3_SECRET_ACCESS_KEY', { infer: true }),
+      },
+      // A storage that accepts the connection and then stalls must not hang the queue worker
+      // (one job at a time) or a download: give up, and let the SDK and the queue retry.
+      requestHandler: {
+        connectionTimeout: Math.min(timeout, 5_000),
+        requestTimeout: timeout,
+        // requestTimeout alone only logs a warning; socketTimeout is what ends the request.
+        socketTimeout: timeout,
+      },
+      maxAttempts: 3,
+      // SeaweedFS and R2 don't take the SDK's default CRC checksums on every request.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.s3.destroy();
+  }
+
+  /** A storage key under this app's prefix (tests get their own). */
+  keyFor(...parts: string[]): string {
+    return this.prefix + parts.join('/');
+  }
+
+  async put(key: string, body: Buffer, contentType: string): Promise<void> {
+    await this.ensureBucket();
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentType: contentType,
+      }),
+    );
+  }
+
+  /** The object's bytes, or null when there is no such object. */
+  async get(key: string): Promise<Buffer | null> {
+    try {
+      const res = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      if (!res.Body) return null;
+      return Buffer.from(await res.Body.transformToByteArray());
+    } catch (err) {
+      if (isNotFound(err)) return null;
+      throw err;
+    }
+  }
+
+  /** Creates the bucket if missing, once per process; a failure is retried on the next call. */
+  private ensureBucket(): Promise<void> {
+    this.bucketReady ??= (async () => {
+      try {
+        await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      } catch (err) {
+        if (!isNotFound(err)) throw err;
+        await this.s3.send(new CreateBucketCommand({ Bucket: this.bucket }));
+      }
+    })().catch((err: unknown) => {
+      this.bucketReady = null;
+      throw err;
+    });
+    return this.bucketReady;
+  }
+}

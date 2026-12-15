@@ -26,23 +26,30 @@ export class OutboxDispatcher {
   /**
    * Queues up to one batch of rows; returns how many. Rows are claimed (dispatched_at) in one
    * statement first and queued after, so no database transaction waits on Redis. A row claimed
-   * but never processed (a crash between the two, or a lost job) is claimed again after
-   * RECLAIM_AFTER; the job id is the row id, so a job still in the queue is not added twice. A
+   * but never processed (a crash between the two, a lost job, or one that used up its attempts)
+   * is claimed again after RECLAIM_AFTER; the job id is the row id, so a job still in the queue
+   * is not added twice. A
    * queue failure releases the claim for the next run.
    */
   async dispatchPending(): Promise<number> {
-    const rows = await this.prisma.$queryRaw<{ id: string; kind: string }[]>`
-      UPDATE outbox_messages SET dispatched_at = now()
-      WHERE id IN (
-        SELECT id FROM outbox_messages
+    const rows = await this.prisma.$queryRaw<
+      { id: string; kind: string; reclaimed: boolean }[]
+    >`
+      UPDATE outbox_messages o SET dispatched_at = now()
+      FROM (
+        SELECT id, dispatched_at IS NOT NULL AS reclaimed FROM outbox_messages
         WHERE processed_at IS NULL
           AND (dispatched_at IS NULL OR dispatched_at < now() - ${RECLAIM_AFTER}::interval)
         ORDER BY created_at
         LIMIT ${BATCH}
-        FOR UPDATE SKIP LOCKED)
-      RETURNING id, kind::text AS kind`;
+        FOR UPDATE SKIP LOCKED) c
+      WHERE o.id = c.id
+      RETURNING o.id, o.kind::text AS kind, c.reclaimed`;
     if (rows.length === 0) return 0;
     try {
+      await this.dropFinishedJobs(
+        rows.filter((r) => r.reclaimed).map((r) => r.id),
+      );
       await this.queue.addBulk(
         rows.map((row) => ({
           name: row.kind,
@@ -63,6 +70,19 @@ export class OutboxDispatcher {
       throw err;
     }
     return rows.length;
+  }
+
+  /**
+   * A reclaimed row whose job already ended (failed after its last attempt, e.g. storage was down
+   * longer than the backoff) would never run again: the queue ignores an add with an existing job
+   * id. Remove those jobs first; a job still waiting or running is left alone.
+   */
+  private async dropFinishedJobs(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      const job = await this.queue.getJob(id);
+      if (job && ((await job.isFailed()) || (await job.isCompleted())))
+        await job.remove();
+    }
   }
 
   /** Runs dispatchPending in the background; calls during a run make it run once more. */

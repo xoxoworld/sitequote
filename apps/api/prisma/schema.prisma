@@ -302,6 +302,7 @@ model CustomerLink {
 enum OutboxKind {
   quote_link_email
   expiry_reminder
+  quote_pdf
 
   @@map("outbox_kind")
 }
@@ -334,11 +335,14 @@ model OutboxMessage {
 
 /// Everything the customer accepted, frozen at the moment of acceptance.
 model QuoteSnapshot {
-  id        String   @id @default(uuid()) @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
-  versionId String   @map("version_id") @db.Uuid
-  data      Json
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  versionId  String    @map("version_id") @db.Uuid
+  data       Json
+  /// Storage key of the rendered PDF; null until the queue job has stored it.
+  pdfKey     String?   @map("pdf_key")
+  pdfReadyAt DateTime? @map("pdf_ready_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   version QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)

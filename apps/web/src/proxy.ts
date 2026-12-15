@@ -44,5 +44,5 @@ function toLogin(request: NextRequest) {
 
 export const config = {
   // Everything except the sign-in page, the health page and Next's own files.
-  matcher: ["/((?!login|status|_next/|favicon.ico).*)"],
+  matcher: ["/((?!login|status|q/|_next/|favicon.ico).*)"],
 };

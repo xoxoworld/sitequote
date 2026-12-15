@@ -189,6 +189,39 @@ describe('outbox', () => {
       expect(await dispatcher.dispatchPending()).toBe(0);
     });
 
+    it('a reclaimed row whose job failed for good is queued again', async () => {
+      const v = await seedVersion(prisma, 'a');
+      const row = await pending(v, {
+        dispatchedAt: new Date(Date.now() - 3_600_000),
+      });
+      const { OUTBOX_QUEUE_TOKEN, QUEUE_CONNECTION } =
+        await import('../src/outbox/queue.js');
+      const { Queue } = await import('bullmq');
+      const q = app.get<InstanceType<typeof Queue>>(OUTBOX_QUEUE_TOKEN);
+      // The job ran out of attempts earlier (storage was down longer than the backoff).
+      const down = vi
+        .spyOn(worker, 'process')
+        .mockRejectedValue(new Error('storage down (test)'));
+      await q.add(
+        'expiry_reminder',
+        { outboxId: row.id },
+        { jobId: row.id, attempts: 1 },
+      );
+      await waitFor(async () => (await q.getJob(row.id))?.isFailed() ?? false);
+      down.mockRestore();
+
+      expect(await dispatcher.dispatchPending()).toBe(1);
+      // The worker gets the row again and finishes it.
+      await waitFor(
+        async () =>
+          (
+            await prisma.outboxMessage.findUniqueOrThrow({
+              where: { id: row.id },
+            })
+          ).processedAt !== null,
+      );
+    });
+
     it('a row claimed long ago but never processed is dispatched again', async () => {
       const v = await seedVersion(prisma, 'a');
       await pending(v, { dispatchedAt: new Date(Date.now() - 3_600_000) });

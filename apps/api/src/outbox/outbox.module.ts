@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { DocumentsModule } from '../documents/documents.module.js';
 import { LogMailer, MAILER, MemoryMailer } from '../mail/mailer.js';
 import { ResendMailer } from '../mail/resend.mailer.js';
 import { OutboxDispatcher } from './outbox.dispatcher.js';
@@ -17,6 +18,7 @@ import {
 
 @Global()
 @Module({
+  imports: [DocumentsModule],
   providers: [
     {
       provide: QUEUE_CONNECTION,

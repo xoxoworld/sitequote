@@ -5,6 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import {
+  DocumentsService,
+  pdfState,
+  type PdfFile,
+} from '../documents/documents.service.js';
 import type { QuoteStatus } from '../generated/prisma/enums.js';
 import { AuditService } from '../audit/audit.service.js';
 import { isUniqueViolation } from '../auth/auth.service.js';
@@ -61,6 +66,7 @@ export class QuotesService {
     private readonly links: LinksService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
+    private readonly documents: DocumentsService,
   ) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
@@ -185,6 +191,22 @@ export class QuotesService {
       versions: quote.versions.map(versionSummary),
       canStartNewVersion: canStartNewVersionFrom(quote.versions.at(-1)!.status),
     };
+  }
+
+  /** The accepted version's PDF (any staff role of the company). */
+  async pdf(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<PdfFile> {
+    const version = await this.tenantDb
+      .for(actor.tenantId)
+      .quoteVersion.findFirst({
+        where: { quoteId, versionNo },
+        select: { id: true },
+      });
+    if (!version) throw new NotFoundException();
+    return this.documents.download(actor.tenantId, version.id);
   }
 
   async getVersion(
@@ -567,7 +589,7 @@ export class QuotesService {
   }
 
   private async readVersion(
-    db: Pick<TenantTx, 'quoteVersion' | 'user'>,
+    db: Pick<TenantTx, 'quoteVersion' | 'user' | 'quoteSnapshot'>,
     actor: Principal,
     quoteId: string,
     versionNo: number,
@@ -594,6 +616,7 @@ export class QuotesService {
         await this.countApprovers(db),
         seoulDate(new Date()),
       ),
+      pdf: await pdfState(db, version.id),
     };
   }
 }

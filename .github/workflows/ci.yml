@@ -61,6 +61,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # S3-compatible storage. Service containers can't take a command, so it is started here.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name s3 -p 8333:8333 chrislusf/seaweedfs:latest server -dir=/data -s3 -s3.port=8333 -master.volumeSizeLimitMB=64
+          for i in $(seq 1 60); do curl -fs http://localhost:8333/healthz >/dev/null && exit 0; sleep 1; done
+          docker logs s3; exit 1
       - run: npm ci
       - run: npm run test:int
 
@@ -89,6 +95,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # S3-compatible storage. Service containers can't take a command, so it is started here.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name s3 -p 8333:8333 chrislusf/seaweedfs:latest server -dir=/data -s3 -s3.port=8333 -master.volumeSizeLimitMB=64
+          for i in $(seq 1 60); do curl -fs http://localhost:8333/healthz >/dev/null && exit 0; sleep 1; done
+          docker logs s3; exit 1
       - run: npm ci
       - run: npm exec -w apps/api -- prisma migrate deploy
       - run: npm run build

@@ -120,3 +120,69 @@
   margin: 0;
   padding: 12px 8px 0;
 }
+
+/* Wide tables scroll inside their box on narrow screens, not the page. */
+.scroll {
+  overflow-x: auto;
+}
+
+.scroll .table {
+  min-width: 640px;
+}
+
+.narrow {
+  display: none;
+}
+
+/* Phones: each item is a small block (name and amount, then the detail line, then the note),
+   so the amounts are never off-screen. */
+@media (max-width: 600px) {
+  .footer {
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .scroll .table {
+    min-width: 0;
+  }
+
+  .table thead,
+  .row .wide {
+    display: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .row td {
+    padding: 0;
+    border: 0;
+  }
+
+  .cName {
+    font-weight: 500;
+  }
+
+  .row .narrow {
+    display: block;
+    grid-column: 1 / -1;
+    font-size: var(--text-s);
+    color: var(--muted);
+  }
+
+  .cNote {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    font-size: var(--text-s);
+    color: var(--muted);
+  }
+
+  .cNote:empty {
+    display: none;
+  }
+}

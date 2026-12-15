@@ -44,6 +44,8 @@ export default defineConfig({
           process.env.LINK_SECRET ??
           "e2e-link-secret-of-at-least-32-characters",
         MAIL_DRIVER: "log",
+        // PDFs go to the local SeaweedFS (docker compose / the CI step) under their own prefix.
+        STORAGE_PREFIX: "e2e/",
       },
       reuseExistingServer: !CI,
       timeout: 60_000,

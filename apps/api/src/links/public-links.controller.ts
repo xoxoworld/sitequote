@@ -6,7 +6,10 @@ import {
   Param,
   Post,
   Req,
+  StreamableFile,
 } from '@nestjs/common';
+import { ApiProduces } from '@nestjs/swagger';
+import { attachment } from '../documents/documents.service.js';
 import { ConfigService } from '@nestjs/config';
 import { Public } from '@nestjs/authentication';
 import { Throttle, minutes } from '@nestjs/throttler';
@@ -32,6 +35,18 @@ export class PublicLinksController {
   @Get()
   view(@Param('token') token: string) {
     return this.links.view(token);
+  }
+
+  /** The accepted quote's PDF. 404 before acceptance, 409 while it is being rendered. */
+  @Get('pdf')
+  @ApiProduces('application/pdf')
+  async pdf(@Param('token') token: string): Promise<StreamableFile> {
+    const file = await this.links.pdf(token);
+    return new StreamableFile(file.body, {
+      type: 'application/pdf',
+      disposition: attachment(file),
+      length: file.body.length,
+    });
   }
 
   /** Accepts the quote: this is the contract (spec §4.2). Once only. */

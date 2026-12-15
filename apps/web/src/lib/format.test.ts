@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatPhone, formatWon } from "./format";
+import { formatDate, formatIsoDate, formatPhone, formatWon } from "./format";
 
 describe("formatWon", () => {
   it.each([
@@ -25,5 +25,12 @@ describe("formatPhone", () => {
 describe("formatDate", () => {
   it("uses the Seoul calendar", () => {
     expect(formatDate("2026-12-31T15:00:00Z")).toBe("2027. 1. 1.");
+  });
+});
+
+describe("formatIsoDate", () => {
+  it("is the Seoul calendar date as YYYY-MM-DD", () => {
+    expect(formatIsoDate("2027-01-10T15:30:00Z")).toBe("2027-01-11");
+    expect(formatIsoDate("2027-01-10T14:59:00Z")).toBe("2027-01-10");
   });
 });

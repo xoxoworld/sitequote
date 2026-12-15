@@ -50,6 +50,7 @@ export default async function globalSetup() {
     manager: email("manager"),
     estimator: email("estimator"),
     estimatorToken: signedIn.estimator!.accessToken,
+    managerToken: signedIn.manager!.accessToken,
   };
   writeFileSync(USERS_FILE, JSON.stringify(users));
 }

@@ -7,7 +7,7 @@ export const USERS_FILE = join(__dirname, ".auth-users.json");
 export const stateFile = (role: "manager" | "estimator") =>
   join(__dirname, ".auth", `${role}.json`);
 
-export type Users = { owner: string; manager: string; estimator: string; estimatorToken: string };
+export type Users = { owner: string; manager: string; estimator: string; estimatorToken: string; managerToken: string };
 
 export function users(): Users {
   return JSON.parse(readFileSync(USERS_FILE, "utf8")) as Users;
@@ -47,4 +47,18 @@ export async function quoteInReview(customerName: string, submit = true): Promis
   );
   if (submit) await call("POST", `/quotes/${quote.id}/versions/1/submit`, undefined, token);
   return quote.id;
+}
+
+/** Through the API: an estimator's quote approved by the manager (발송대기). */
+export async function readyToSend(customerName: string): Promise<string> {
+  const quoteId = await quoteInReview(customerName);
+  await call("POST", `/quotes/${quoteId}/versions/1/approve`, undefined, users().managerToken);
+  return quoteId;
+}
+
+/** Through the API: sent to the customer; returns the quote id and the customer link (path only). */
+export async function sentQuote(customerName: string): Promise<{ quoteId: string; link: string }> {
+  const quoteId = await readyToSend(customerName);
+  const { linkUrl } = await call<{ linkUrl: string }>("POST", `/quotes/${quoteId}/versions/1/send`, {}, users().managerToken);
+  return { quoteId, link: new URL(linkUrl).pathname };
 }

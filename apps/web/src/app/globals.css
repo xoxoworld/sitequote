@@ -12,6 +12,12 @@
   --status-in_review: #a86b12;
   --status-ready_to_send: #2f5d87;
   --status-superseded: #9aa39e;
+  --status-sent: #2f7a8a;
+  --status-accepted: #2e6a4f;
+  --status-changes_requested: #7a5aa6;
+  --status-declined: #a23b3b;
+  --status-expired: #8a7f6b;
+  --status-withdrawn: #6b6f8a;
 
   --text-s: 13px;
   --text-m: 15px;

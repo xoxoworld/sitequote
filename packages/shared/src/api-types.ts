@@ -75,10 +75,14 @@ export type HistoryEntry<D = string> = {
   createdAt: D;
 };
 
+/** The accepted version's PDF: none before acceptance, preparing until the queue has stored it. */
+export type PdfState = "none" | "preparing" | "ready";
+
 export type VersionView<D = string> = VersionSummary<D> & {
   items: ItemView[];
   history: HistoryEntry<D>[];
   allowedActions: VersionAction[];
+  pdf: PdfState;
 };
 
 export type QuoteListItem<D = string> = {
@@ -138,4 +142,5 @@ export type PublicQuoteView<D = string> = {
   notice: PublicNotice | null;
   /** When the customer accepted, asked for changes or declined. */
   decidedAt: D | null;
+  pdf: PdfState;
 };
