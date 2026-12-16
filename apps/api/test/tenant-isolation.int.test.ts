@@ -5,6 +5,7 @@ import { createTestApp } from './helpers/app.js';
 import { bearer } from './helpers/auth.js';
 import { companyWithMember } from './helpers/company.js';
 import { resetDb } from './helpers/db.js';
+import { acceptedQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
 
 /**
@@ -21,6 +22,9 @@ describe('tenant isolation', () => {
   let bRequestId: string;
   let bQuoteId: string;
   let bFreeRequestId: string;
+  /** Another company's accepted quote and one of its steps. */
+  let cAcceptedQuoteId: string;
+  let cStepId: string;
 
   beforeAll(async () => {
     ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
@@ -66,6 +70,14 @@ describe('tenant isolation', () => {
         })
         .expect(201)
     ).body.id;
+    const c = await acceptedQuote(server);
+    cAcceptedQuoteId = c.quoteId;
+    cStepId = (
+      await request(server)
+        .get(`/v1/quotes/${c.quoteId}/progress`)
+        .set(bearer(c.owner.accessToken))
+        .expect(200)
+    ).body.steps[0].id;
   });
   afterAll(async () => {
     await app.close();
@@ -150,6 +162,41 @@ describe('tenant isolation', () => {
           .post(`/v1/quotes/${bQuoteId}/versions/1/reject`)
           .set(asA())
           .send({ reason: 'x' }),
+    ],
+    [
+      'GET /quotes/:id/progress',
+      () =>
+        request(server)
+          .get(`/v1/quotes/${cAcceptedQuoteId}/progress`)
+          .set(asA()),
+    ],
+    [
+      'POST /quotes/:id/progress/steps',
+      () =>
+        request(server)
+          .post(`/v1/quotes/${cAcceptedQuoteId}/progress/steps`)
+          .set(asA())
+          .send({ name: '추가' }),
+    ],
+    [
+      'PUT /quotes/:id/progress/order',
+      () =>
+        request(server)
+          .put(`/v1/quotes/${cAcceptedQuoteId}/progress/order`)
+          .set(asA())
+          .send({ stepIds: [cStepId] }),
+    ],
+    [
+      'PATCH /progress/steps/:id',
+      () =>
+        request(server)
+          .patch(`/v1/progress/steps/${cStepId}`)
+          .set(asA())
+          .send({ memo: 'x' }),
+    ],
+    [
+      'DELETE /progress/steps/:id',
+      () => request(server).delete(`/v1/progress/steps/${cStepId}`).set(asA()),
     ],
   ])("%s on company B's id is 404", async (_name, call) => {
     await call().expect(404);

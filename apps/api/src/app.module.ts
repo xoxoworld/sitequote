@@ -18,6 +18,7 @@ import { RealtimeModule } from './realtime/realtime.module.js';
 import { OutboxModule } from './outbox/outbox.module.js';
 import { ExpiryModule } from './links/expiry.module.js';
 import { PublicLinksModule } from './links/public-links.module.js';
+import { ProgressModule } from './progress/progress.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
@@ -86,6 +87,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     NotificationsModule,
     RealtimeModule,
     PublicLinksModule,
+    ProgressModule,
     ExpiryModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
