@@ -1,4 +1,8 @@
-import type { ProgressView, StepView } from '@sitequote/shared';
+import type {
+  ProgressView,
+  PublicProgressView,
+  StepView,
+} from '@sitequote/shared';
 import type { PhotoState, StepStatus } from '../generated/prisma/enums.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { overallPercent } from './step-rules.js';
@@ -62,5 +66,31 @@ export function progressView(
     closesAt: closesAt(v.progressCompletedAt),
     closedAt: v.progressClosedAt,
     steps: steps.map(stepView),
+  };
+}
+
+/**
+ * The customer's view, built field by field so nothing staff-only (the memo) can slip in.
+ * Only photos whose sizes are ready are listed.
+ */
+export function publicProgressView(
+  v: Pick<VersionProgressRow, 'progressCompletedAt'>,
+  steps: StepRow[],
+): PublicProgressView<Date> {
+  return {
+    overall: overallPercent(steps.map((s) => s.percent)),
+    completedAt: v.progressCompletedAt,
+    closesAt: closesAt(v.progressCompletedAt),
+    steps: steps.map((s) => ({
+      id: s.id,
+      name: s.name,
+      startDate: s.startDate ? isoDate(s.startDate) : null,
+      endDate: s.endDate ? isoDate(s.endDate) : null,
+      status: s.status,
+      percent: s.percent,
+      photos: (s.photos ?? [])
+        .filter((p) => p.state === 'ready')
+        .map((p) => ({ id: p.id })),
+    })),
   };
 }

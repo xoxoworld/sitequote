@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { MemoryMailer } from '../src/mail/mailer.js';
@@ -158,6 +159,137 @@ describe('progress', () => {
         .toISOString()
         .slice(0, 10);
       expect(mail.text).toContain(closesOn);
+    });
+  });
+
+  describe('the customer progress view', () => {
+    type Company = Awaited<ReturnType<typeof acceptedQuote>>;
+    const MEMO = '내부 메모: 자재 단가 재협상';
+    const DAY = 86_400_000;
+    const PNG = readFileSync(new URL('./fixtures/photo.png', import.meta.url));
+    const view = (token: string) =>
+      request(server).get(`/v1/public/links/${token}`);
+    const steps = async (q: Company) =>
+      (
+        await request(server)
+          .get(`/v1/quotes/${q.quoteId}/progress`)
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body.steps as { id: string }[];
+    const uploadReady = async (q: Company, stepId: string) => {
+      const res = await request(server)
+        .post(`/v1/progress/steps/${stepId}/photos`)
+        .set(bearer(q.manager.accessToken))
+        .attach('file', PNG, 'p.png')
+        .expect(201);
+      for (const row of await prisma.outboxMessage.findMany({
+        where: { kind: 'step_photo', processedAt: null },
+      }))
+        await worker.process(row.id);
+      return res.body.id as string;
+    };
+    const completedDaysAgo = (q: Company, days: number) =>
+      prisma.quoteVersion.updateMany({
+        where: { quoteId: q.quoteId, versionNo: 1 },
+        data: { progressCompletedAt: new Date(Date.now() - days * DAY) },
+      });
+
+    it('an accepted quote shows steps, overall and ready photos; never the memo', async () => {
+      const q = await acceptedQuote(server);
+      const [a, b] = await steps(q);
+      await request(server)
+        .patch(`/v1/progress/steps/${a!.id}`)
+        .set(bearer(q.manager.accessToken))
+        .send({ status: 'done', memo: MEMO, startDate: '2027-01-04' })
+        .expect(200);
+      const photoId = await uploadReady(q, a!.id);
+      // A second photo still processing is not shown.
+      await request(server)
+        .post(`/v1/progress/steps/${b!.id}/photos`)
+        .set(bearer(q.manager.accessToken))
+        .attach('file', PNG, 'q.png')
+        .expect(201);
+      const res = await view(q.token).expect(200);
+      expect(JSON.stringify(res.body)).not.toContain(MEMO);
+      expect(res.body.progress).toEqual({
+        overall: 50,
+        completedAt: null,
+        closesAt: null,
+        steps: [
+          {
+            id: a!.id,
+            name: expect.any(String),
+            startDate: '2027-01-04',
+            endDate: null,
+            status: 'done',
+            percent: 100,
+            photos: [{ id: photoId }],
+          },
+          {
+            id: b!.id,
+            name: expect.any(String),
+            startDate: null,
+            endDate: null,
+            status: 'pending',
+            percent: 0,
+            photos: [],
+          },
+        ],
+      });
+    });
+
+    it('before acceptance progress is null', async () => {
+      const q = await sentQuote(server);
+      const res = await view(q.token).expect(200);
+      expect(res.body.progress).toBeNull();
+    });
+
+    it('public photos: thumb and view are WebP; original and another version’s photo are 404', async () => {
+      const q = await acceptedQuote(server);
+      const other = await acceptedQuote(server);
+      const [a] = await steps(q);
+      const [o] = await steps(other);
+      const mine = await uploadReady(q, a!.id);
+      const theirs = await uploadReady(other, o!.id);
+      const photo = (token: string, id: string, size: string) =>
+        request(server).get(`/v1/public/links/${token}/photos/${id}/${size}`);
+      for (const size of ['thumb', 'view']) {
+        const r = await photo(q.token, mine, size).expect(200);
+        expect(r.headers['content-type']).toBe('image/webp');
+      }
+      await photo(q.token, mine, 'original').expect(404);
+      await photo(q.token, theirs, 'thumb').expect(404);
+    });
+
+    it('completed 91 days ago: the next view is 404 and records the closure; reopening keeps it closed', async () => {
+      const q = await acceptedQuote(server);
+      await completedDaysAgo(q, 91);
+      await view(q.token).expect(404);
+      const v = await prisma.quoteVersion.findFirstOrThrow({
+        where: { quoteId: q.quoteId, versionNo: 1 },
+      });
+      expect(v.progressClosedAt).not.toBeNull();
+      const [a] = await steps(q);
+      // Staff routes still work on a closed version.
+      await request(server)
+        .patch(`/v1/progress/steps/${a!.id}`)
+        .set(bearer(q.estimator.accessToken))
+        .send({ status: 'in_progress', percent: 10 })
+        .expect(200);
+      const staff = await request(server)
+        .get(`/v1/quotes/${q.quoteId}/progress`)
+        .set(bearer(q.manager.accessToken))
+        .expect(200);
+      expect(staff.body.closedAt).not.toBeNull();
+      await view(q.token).expect(404);
+      await request(server).get(`/v1/public/links/${q.token}/pdf`).expect(404);
+    });
+
+    it('completed 89 days ago: still open, with the closing date', async () => {
+      const q = await acceptedQuote(server);
+      await completedDaysAgo(q, 89);
+      const res = await view(q.token).expect(200);
+      expect(res.body.progress.closesAt).not.toBeNull();
     });
   });
 

@@ -143,6 +143,8 @@ export type PublicQuoteView<D = string> = {
   /** When the customer accepted, asked for changes or declined. */
   decidedAt: D | null;
   pdf: PdfState;
+  /** The construction progress once accepted; null before. */
+  progress: PublicProgressView<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -211,4 +213,25 @@ export type ProgressView<D = string> = {
   /** When the customer link closed; it never reopens. */
   closedAt: D | null;
   steps: StepView<D>[];
+};
+
+/** A step as the customer sees it: no memo, only the photos that are ready. */
+export type PublicStepView = {
+  id: string;
+  name: string;
+  /** YYYY-MM-DD */
+  startDate: string | null;
+  /** YYYY-MM-DD */
+  endDate: string | null;
+  status: StepStatus;
+  percent: number;
+  photos: { id: string }[];
+};
+
+/** The accepted version's progress on the customer link. */
+export type PublicProgressView<D = string> = {
+  overall: number;
+  completedAt: D | null;
+  closesAt: D | null;
+  steps: PublicStepView[];
 };

@@ -5,7 +5,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { ProgressView, StepView } from '@sitequote/shared';
+import type {
+  ProgressView,
+  PublicProgressView,
+  StepView,
+} from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -14,7 +18,11 @@ import { isCalendarDate } from '../quotes/quote-number.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
 import { groupSteps } from './group-steps.js';
 import { queuePhotoDelete } from './photos.service.js';
-import { progressView, stepView } from './progress-views.js';
+import {
+  progressView,
+  publicProgressView,
+  stepView,
+} from './progress-views.js';
 import { applyStepPatch } from './step-rules.js';
 import type { PatchStepDto } from './steps.dto.js';
 
@@ -60,6 +68,19 @@ export class StepsService {
         name,
       })),
     });
+  }
+
+  /** The customer's view of an accepted version's progress. */
+  async forCustomer(
+    tenantId: string,
+    version: { id: string; progressCompletedAt: Date | null },
+  ): Promise<PublicProgressView<Date>> {
+    const steps = await this.tenantDb.for(tenantId).progressStep.findMany({
+      where: { versionId: version.id },
+      orderBy: STEP_ORDER,
+      include: WITH_PHOTOS,
+    });
+    return publicProgressView(version, steps);
   }
 
   /** The quote's accepted version and its steps; 404 when nothing was accepted. */

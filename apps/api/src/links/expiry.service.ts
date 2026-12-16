@@ -3,6 +3,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CLOSE_AFTER_DAYS } from '../progress/progress-views.js';
 import { addDays, seoulDate } from '../quotes/quote-number.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { QuotesService } from '../quotes/quotes.service.js';
@@ -39,6 +40,32 @@ export class ExpiryService {
       if (await this.expireOne(v.tenant_id, v.id, now)) expired += 1;
     }
     return expired;
+  }
+
+  /**
+   * Closes the customer link of every version completed 90 days ago or more (spec stage 6);
+   * a closure is permanent. Returns how many closed.
+   */
+  async closeDue(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - CLOSE_AFTER_DAYS * 86_400_000);
+    const due = await this.prisma.$queryRaw<Due[]>`
+      SELECT id, tenant_id FROM quote_versions
+      WHERE progress_closed_at IS NULL AND progress_completed_at <= ${cutoff}`;
+    let closed = 0;
+    for (const v of due) {
+      const { count } = await this.tenantDb
+        .for(v.tenant_id)
+        .quoteVersion.updateMany({
+          where: {
+            id: v.id,
+            progressClosedAt: null,
+            progressCompletedAt: { lte: cutoff },
+          },
+          data: { progressClosedAt: now },
+        });
+      closed += count;
+    }
+    return closed;
   }
 
   /**

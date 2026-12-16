@@ -12,6 +12,8 @@ import {
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PhotosService } from '../progress/photos.service.js';
+import { closesAt } from '../progress/progress-views.js';
 import { StepsService } from '../progress/steps.service.js';
 import type { CustomerAction } from '../quotes/quote-state.js';
 import { isoDate, itemView, won } from '../quotes/quote-views.js';
@@ -41,6 +43,7 @@ export class PublicLinksService {
     private readonly documents: DocumentsService,
     private readonly bus: NotificationBus,
     private readonly steps: StepsService,
+    private readonly photos: PhotosService,
   ) {}
 
   /**
@@ -51,9 +54,18 @@ export class PublicLinksService {
     if (!looksLikeLinkToken(token)) throw new NotFoundException();
     const link = await this.prisma.customerLink.findUnique({
       where: { tokenHash: hashLinkToken(token) },
-      select: { id: true, tenantId: true, versionId: true, revokedAt: true },
+      select: {
+        id: true,
+        tenantId: true,
+        versionId: true,
+        revokedAt: true,
+        version: {
+          select: { progressCompletedAt: true, progressClosedAt: true },
+        },
+      },
     });
     if (!link || link.revokedAt) throw new NotFoundException();
+    await this.closeIfOverdue(link);
     return {
       tenantId: link.tenantId,
       linkId: link.id,
@@ -149,6 +161,45 @@ export class PublicLinksService {
   }
 
   /**
+   * The link closes for good 90 days after the job was last completed (spec stage 6). A closure
+   * the sweep has not recorded yet (the server slept) is recorded here; either way the link is
+   * 404 from then on, whatever happens to the steps.
+   */
+  private async closeIfOverdue(link: {
+    tenantId: string;
+    versionId: string;
+    version: {
+      progressCompletedAt: Date | null;
+      progressClosedAt: Date | null;
+    };
+  }): Promise<void> {
+    if (link.version.progressClosedAt) throw new NotFoundException();
+    const closes = closesAt(link.version.progressCompletedAt);
+    const now = new Date();
+    if (!closes || closes > now) return;
+    await this.tenantDb.for(link.tenantId).quoteVersion.updateMany({
+      where: { id: link.versionId, progressClosedAt: null },
+      data: { progressClosedAt: now },
+    });
+    throw new NotFoundException();
+  }
+
+  /** A ready photo of this link's version, in a customer size (view or thumb). */
+  async photo(
+    token: string,
+    photoId: string,
+    size: string,
+  ): Promise<{ body: Buffer; contentType: string }> {
+    const link = await this.resolve(token);
+    if (size !== 'view' && size !== 'thumb') throw new NotFoundException();
+    const photo = await this.tenantDb.for(link.tenantId).stepPhoto.findFirst({
+      where: { id: photoId, step: { versionId: link.versionId } },
+    });
+    if (!photo || photo.state !== 'ready') throw new NotFoundException();
+    return this.photos.read(photo, size);
+  }
+
+  /**
    * A sent version whose validity passed while the server slept is expired now, before anyone
    * reads or decides on it.
    */
@@ -238,6 +289,10 @@ export class PublicLinksService {
       notice,
       decidedAt: version.transitions[0]?.createdAt ?? null,
       pdf: await pdfState(db, version.id),
+      progress:
+        version.status === 'accepted'
+          ? await this.steps.forCustomer(link.tenantId, version)
+          : null,
     };
   }
 
