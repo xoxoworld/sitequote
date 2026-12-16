@@ -315,6 +315,40 @@ describe('progress', () => {
     });
   });
 
+  describe('the quote list', () => {
+    it('carries progress only for an accepted quote', async () => {
+      const q = await acceptedQuote(server);
+      const sent = await sentQuote(server);
+      const [a] = (
+        await request(server)
+          .get(`/v1/quotes/${q.quoteId}/progress`)
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body.steps;
+      await request(server)
+        .patch(`/v1/progress/steps/${a.id}`)
+        .set(bearer(q.manager.accessToken))
+        .send({ status: 'done' })
+        .expect(200);
+      const list = async (token: string) =>
+        (await request(server).get('/v1/quotes').set(bearer(token)).expect(200))
+          .body.items;
+      const [mine] = await list(q.manager.accessToken);
+      expect(mine).toMatchObject({
+        id: q.quoteId,
+        liveVersion: null,
+        progress: {
+          versionNo: 1,
+          overall: 50,
+          completed: false,
+          total: expect.any(Number),
+        },
+      });
+      const [theirs] = await list(sent.manager.accessToken);
+      expect(theirs).toMatchObject({ id: sent.quoteId, progress: null });
+    });
+  });
+
   describe('steps on acceptance', () => {
     it('accepting creates one step per trade name in item order', async () => {
       const q = await acceptedQuote(server, { items: MIXED });

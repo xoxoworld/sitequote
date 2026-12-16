@@ -90,6 +90,15 @@ export type QuoteListItem<D = string> = {
   number: string;
   customerName: string;
   liveVersion: { versionNo: number; status: QuoteStatus; total: number } | null;
+  /** The accepted (contracted) version and its construction progress; null before acceptance. */
+  progress: {
+    versionNo: number;
+    total: number;
+    /** Rounded mean of the steps' percents. */
+    overall: number;
+    /** Every step is done. */
+    completed: boolean;
+  } | null;
   createdAt: D;
 };
 
