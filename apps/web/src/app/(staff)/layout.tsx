@@ -15,9 +15,7 @@ export default function StaffLayout({ children }: LayoutProps<"/">) {
     <>
       <header className={headerStyles.bar}>
         <div className={headerStyles.inner}>
-          <Suspense
-            fallback={<span className={headerStyles.company}>sitequote</span>}
-          >
+          <Suspense fallback={<span className={headerStyles.company}>sitequote</span>}>
             <Company />
           </Suspense>
           <Suspense fallback={<NavList pathname={null} />}>
@@ -49,9 +47,7 @@ async function User() {
         {me.name} <span className="muted">{ROLE_LABELS[me.role]}</span>
       </span>
       <form action={signOut}>
-        <SubmitButton className={`button-quiet ${headerStyles.signOut}`}>
-          로그아웃
-        </SubmitButton>
+        <SubmitButton className={`button-quiet ${headerStyles.signOut}`}>로그아웃</SubmitButton>
       </form>
     </div>
   );

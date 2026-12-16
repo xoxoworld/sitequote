@@ -21,16 +21,10 @@ export default function RequestsPage({ searchParams }: PageProps<"/requests">) {
   );
 }
 
-async function RequestTable({
-  searchParams,
-}: Pick<PageProps<"/requests">, "searchParams">) {
+async function RequestTable({ searchParams }: Pick<PageProps<"/requests">, "searchParams">) {
   const { cursor } = await searchParams;
-  const query =
-    typeof cursor === "string" ? `?cursor=${encodeURIComponent(cursor)}` : "";
-  const page = await apiOrRedirect<Page<QuoteRequestView>>(
-    "GET",
-    `/quote-requests${query}`,
-  );
+  const query = typeof cursor === "string" ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  const page = await apiOrRedirect<Page<QuoteRequestView>>("GET", `/quote-requests${query}`);
 
   if (page.items.length === 0 && !query) {
     return (
@@ -65,23 +59,14 @@ async function RequestTable({
               <td>{r.region}</td>
               <td>{r.category}</td>
               <td className="tabular">{formatDate(r.createdAt)}</td>
-              <td>
-                {r.quoteId ? (
-                  <Link href={`/quotes/${r.quoteId}`}>보기</Link>
-                ) : (
-                  <span className="muted">없음</span>
-                )}
-              </td>
+              <td>{r.quoteId ? <Link href={`/quotes/${r.quoteId}`}>보기</Link> : <span className="muted">없음</span>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       {page.nextCursor && (
         <p className={styles.more}>
-          <Link
-            href={`/requests?cursor=${encodeURIComponent(page.nextCursor)}`}
-            className="button button-quiet"
-          >
+          <Link href={`/requests?cursor=${encodeURIComponent(page.nextCursor)}`} className="button button-quiet">
             더 보기
           </Link>
         </p>

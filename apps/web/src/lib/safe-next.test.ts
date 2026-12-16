@@ -18,9 +18,12 @@ describe("safeNext", () => {
     null,
     undefined,
     "quotes",
-  ])("%s → /requests", (next) => {
-    expect(safeNext(next)).toBe("/requests");
-  });
+  ])(
+    "%s → /requests",
+    (next) => {
+      expect(safeNext(next)).toBe("/requests");
+    },
+  );
 
   it("an encoded backslash stays a path on this site", () => {
     expect(safeNext("/%5C%5Cevil.example")).toBe("/%5C%5Cevil.example");

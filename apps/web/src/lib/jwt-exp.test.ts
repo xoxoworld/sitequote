@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeExp } from "./jwt-exp";
 
 export function tokenWithExp(exp: number): string {
-  const part = (o: object) =>
-    Buffer.from(JSON.stringify(o)).toString("base64url");
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return `${part({ alg: "HS256" })}.${part({ sub: "u", exp })}.sig`;
 }
 

@@ -13,31 +13,21 @@ const REFUSED: Record<number, string> = {
  * Streams a PDF from the API to the browser (the bucket stays private). Refusals become a short
  * Korean text with the same status.
  */
-export async function proxyPdf(
-  path: string,
-  headers: Record<string, string>,
-): Promise<Response> {
+export async function proxyPdf(path: string, headers: Record<string, string>): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`${apiUrl()}${API_PREFIX}${path}`, {
-      headers,
-      cache: "no-store",
-    });
+    res = await fetch(`${apiUrl()}${API_PREFIX}${path}`, { headers, cache: "no-store" });
   } catch {
     return text(503, "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
   }
   if (!res.ok || !res.body) {
     await res.body?.cancel();
-    return text(
-      res.status,
-      REFUSED[res.status] ?? "파일을 내려받지 못했습니다.",
-    );
+    return text(res.status, REFUSED[res.status] ?? "파일을 내려받지 못했습니다.");
   }
   return new Response(res.body, {
     headers: {
       "content-type": "application/pdf",
-      "content-disposition":
-        res.headers.get("content-disposition") ?? "attachment",
+      "content-disposition": res.headers.get("content-disposition") ?? "attachment",
       "cache-control": "private, no-store",
     },
   });
@@ -46,9 +36,6 @@ export async function proxyPdf(
 function text(status: number, message: string): Response {
   return new Response(message, {
     status,
-    headers: {
-      "content-type": "text/plain; charset=utf-8",
-      "cache-control": "no-store",
-    },
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
   });
 }

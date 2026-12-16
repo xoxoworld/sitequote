@@ -28,13 +28,8 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
   const latest = quote.versions.at(-1)!;
   const live = quote.versions.find((x) => LIVE.includes(x.status));
   const asked = Number(typeof v === "string" ? v : NaN);
-  const versionNo = quote.versions.some((x) => x.versionNo === asked)
-    ? asked
-    : (live ?? latest).versionNo;
-  const version = await apiOrRedirect<VersionView>(
-    "GET",
-    `/quotes/${id}/versions/${versionNo}`,
-  );
+  const versionNo = quote.versions.some((x) => x.versionNo === asked) ? asked : (live ?? latest).versionNo;
+  const version = await apiOrRedirect<VersionView>("GET", `/quotes/${id}/versions/${versionNo}`);
 
   return (
     <>
@@ -45,11 +40,8 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
         <div>
           <h1 className="tabular">{quote.number}</h1>
           <p className={styles.customer}>
-            {quote.request.customerName} ·{" "}
-            <span className="tabular">
-              {formatPhone(quote.request.customerPhone)}
-            </span>{" "}
-            · <Link href={`/requests/${quote.request.id}`}>견적 요청 보기</Link>
+            {quote.request.customerName} · <span className="tabular">{formatPhone(quote.request.customerPhone)}</span> ·{" "}
+            <Link href={`/requests/${quote.request.id}`}>견적 요청 보기</Link>
           </p>
         </div>
         <StatusBadge status={version.status} />
@@ -70,58 +62,50 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
 
       <div className={styles.track}>
         {version.status === "superseded" ? (
-          <p className="muted">
-            대체됨 — {latest.versionNo}판이 새로 만들어졌습니다.
-          </p>
+          <p className="muted">대체됨 — {latest.versionNo}판이 새로 만들어졌습니다.</p>
         ) : (
           <StatusTrack status={version.status} />
         )}
       </div>
 
-      <p className={styles.author}>작성 {version.author.name}</p>
+      <p className={styles.author}>
+        작성 {version.author.name}
+      </p>
 
       <UnsavedChangesProvider key={versionNo}>
-        {version.allowedActions.includes("edit") ? (
-          <ItemsEditor
-            key={`${id}-${versionNo}-${version.history.length}`}
-            quoteId={id}
-            versionNo={versionNo}
-            items={version.items}
-            validUntil={version.validUntil}
-          />
-        ) : (
-          <ItemsTable version={version} />
-        )}
+      {version.allowedActions.includes("edit") ? (
+        <ItemsEditor
+          key={`${id}-${versionNo}-${version.history.length}`}
+          quoteId={id}
+          versionNo={versionNo}
+          items={version.items}
+          validUntil={version.validUntil}
+        />
+      ) : (
+        <ItemsTable version={version} />
+      )}
 
-        <div className={styles.review}>
-          <ReviewActions
-            key={versionNo}
-            quoteId={id}
-            versionNo={versionNo}
-            allowed={version.allowedActions}
-            canStartNewVersion={
-              quote.canStartNewVersion && versionNo === latest.versionNo
-            }
-            customerEmail={quote.request.customerEmail}
-          />
-        </div>
-        {version.status === "accepted" && (
-          <p className={styles.pdf}>
-            {version.pdf === "ready" ? (
-              <a
-                className="button"
-                href={`/files/quotes/${id}/${versionNo}`}
-                download
-              >
-                PDF 내려받기
-              </a>
-            ) : (
-              <span className="muted">
-                PDF 준비 중입니다. 잠시 후 새로 고침하세요.
-              </span>
-            )}
-          </p>
-        )}
+      <div className={styles.review}>
+        <ReviewActions
+          key={versionNo}
+          quoteId={id}
+          versionNo={versionNo}
+          allowed={version.allowedActions}
+          canStartNewVersion={quote.canStartNewVersion && versionNo === latest.versionNo}
+          customerEmail={quote.request.customerEmail}
+        />
+      </div>
+      {version.status === "accepted" && (
+        <p className={styles.pdf}>
+          {version.pdf === "ready" ? (
+            <a className="button" href={`/files/quotes/${id}/${versionNo}`} download>
+              PDF 내려받기
+            </a>
+          ) : (
+            <span className="muted">PDF 준비 중입니다. 잠시 후 새로 고침하세요.</span>
+          )}
+        </p>
+      )}
       </UnsavedChangesProvider>
 
       <section className={styles.history}>
