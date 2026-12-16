@@ -9,6 +9,7 @@ import {
   type StepForm,
   stepPatch,
 } from "@/lib/progress-form";
+import { report } from "./ProgressNotice";
 import styles from "./progress.module.css";
 
 /** Record a step's dates, status, percent and memo; owners and managers also rename it. */
@@ -49,7 +50,7 @@ export function StepEditor({
         if ("error" in result) return setMessage(result.error);
         startTransition(async () => {
           const error = await saveStep(step.id, result.patch);
-          setMessage(error);
+          report(error, setMessage);
           if (!error) setOpen(false);
         });
       }}

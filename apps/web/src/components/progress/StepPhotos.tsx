@@ -4,7 +4,9 @@ import type { StepPhotoView } from "@sitequote/shared";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { deletePhoto } from "@/app/(staff)/quotes/[id]/progress-actions";
+import { GONE_MESSAGE } from "@/lib/action-messages";
 import { uploadMessage } from "@/lib/photo-upload";
+import { report } from "./ProgressNotice";
 import styles from "./progress.module.css";
 
 /** False in the server render and until hydration: a file picked before then would be lost. */
@@ -52,7 +54,10 @@ export function StepPhotos(props: {
           const data = (await res.json().catch(() => null)) as {
             message?: string;
           } | null;
-          error = `${file.name}: ${data?.message ?? uploadMessage(res.status)}`;
+          error =
+            res.status === 404
+              ? GONE_MESSAGE
+              : `${file.name}: ${data?.message ?? uploadMessage(res.status)}`;
           break;
         }
       } catch {
@@ -61,7 +66,7 @@ export function StepPhotos(props: {
       }
     }
     setUploading(false);
-    setMessage(error);
+    report(error, setMessage);
     if (input.current) input.current.value = "";
     router.refresh();
   }
@@ -100,7 +105,7 @@ export function StepPhotos(props: {
                     disabled={pending}
                     onClick={() =>
                       startTransition(async () => {
-                        setMessage(await deletePhoto(photo.id));
+                        report(await deletePhoto(photo.id), setMessage);
                         setConfirming(null);
                       })
                     }

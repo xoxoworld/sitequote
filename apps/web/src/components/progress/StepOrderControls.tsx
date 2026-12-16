@@ -6,6 +6,7 @@ import {
   reorderSteps,
 } from "@/app/(staff)/quotes/[id]/progress-actions";
 import { moveStep } from "@/lib/progress-form";
+import { report } from "./ProgressNotice";
 import styles from "./progress.module.css";
 
 /** Move a step up or down, or delete it (asks once). Owners and managers only. */
@@ -20,7 +21,7 @@ export function StepOrderControls(props: {
   const [pending, startTransition] = useTransition();
   const run = (fn: () => Promise<string | null>) =>
     startTransition(async () => {
-      setMessage(await fn());
+      report(await fn(), setMessage);
     });
   const move = (by: -1 | 1) =>
     run(() =>

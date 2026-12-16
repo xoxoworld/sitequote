@@ -24,8 +24,8 @@ const refuse = (status: number) =>
   Response.json({ message: uploadMessage(status) }, { status });
 
 /**
- * Passes a photo upload from the browser to the API as a stream, so the web server never holds
- * the whole file. Refuses cross-site posts and anything over the limit before a byte is sent on.
+ * Passes a photo upload from the browser to the API as a stream (proxy.ts has already buffered it,
+ * up to 11 MB). Refuses cross-site posts and anything over the limit before a byte is sent on.
  */
 export async function forwardPhotoUpload(
   request: Request,

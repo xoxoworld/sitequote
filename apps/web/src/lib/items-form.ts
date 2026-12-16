@@ -1,13 +1,31 @@
-import { MAX_UNIT_PRICE, type ItemView, type SaveContentBody } from "@sitequote/shared";
+import {
+  MAX_UNIT_PRICE,
+  type ItemView,
+  type SaveContentBody,
+} from "@sitequote/shared";
 
 /** One editor row, exactly as typed. */
-export type Row = { name: string; spec: string; unit: string; quantity: string; unitPrice: string; note: string };
+export type Row = {
+  name: string;
+  spec: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  note: string;
+};
 export type RowErrors = Partial<Record<keyof Row, string>>;
 type Item = SaveContentBody["items"][number];
 
 const QUANTITY = /^\d{1,9}(\.\d{1,3})?$/;
 
-export const emptyRow = (): Row => ({ name: "", spec: "", unit: "", quantity: "", unitPrice: "", note: "" });
+export const emptyRow = (): Row => ({
+  name: "",
+  spec: "",
+  unit: "",
+  quantity: "",
+  unitPrice: "",
+  note: "",
+});
 
 /** A saved item as editor text; the unit price grouped as people type it. */
 export function rowFromItem(item: ItemView): Row {
@@ -34,7 +52,8 @@ export function parseRow(row: Row): { item?: Item; errors: RowErrors } {
   const priceText = row.unitPrice.replace(/[,\s]/g, "");
   if (!name) errors.name = "공종명을 입력하세요";
   if (!unit) errors.unit = "단위를 입력하세요";
-  if (!QUANTITY.test(quantity)) errors.quantity = "수량은 소수 셋째 자리까지 숫자로 입력하세요";
+  if (!QUANTITY.test(quantity))
+    errors.quantity = "수량은 소수 셋째 자리까지 숫자로 입력하세요";
   const unitPrice = Number(priceText);
   if (!/^\d+$/.test(priceText) || unitPrice > MAX_UNIT_PRICE) {
     errors.unitPrice = "단가는 0원부터 100억 원까지 숫자로 입력하세요";
@@ -44,7 +63,14 @@ export function parseRow(row: Row): { item?: Item; errors: RowErrors } {
   const note = row.note.trim();
   return {
     errors,
-    item: { name, ...(spec && { spec }), unit, quantity, unitPrice, ...(note && { note }) },
+    item: {
+      name,
+      ...(spec && { spec }),
+      unit,
+      quantity,
+      unitPrice,
+      ...(note && { note }),
+    },
   };
 }
 
@@ -61,5 +87,7 @@ export function toPayload(
     if (parsed.item) items.push(parsed.item);
     else rowErrors[i] = parsed.errors;
   });
-  return Object.keys(rowErrors).length > 0 ? { rowErrors } : { body: { validUntil, items }, rowErrors };
+  return Object.keys(rowErrors).length > 0
+    ? { rowErrors }
+    : { body: { validUntil, items }, rowErrors };
 }

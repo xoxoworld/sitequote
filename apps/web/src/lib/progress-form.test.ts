@@ -4,6 +4,7 @@ import {
   dateRange,
   formFor,
   moveStep,
+  processingKey,
   STATUS_LABEL,
   stepPatch,
 } from "./progress-form";
@@ -131,4 +132,37 @@ it("dateRange covers both ends, one end and none", () => {
   expect(dateRange("2027-01-04", null)).toBe("2027-01-04 ~");
   expect(dateRange(null, "2027-01-10")).toBe("~ 2027-01-10");
   expect(dateRange(null, null)).toBeNull();
+});
+
+describe("processingKey", () => {
+  const photo = (id: string, state: "processing" | "ready" | "failed") => ({
+    id,
+    state,
+    createdAt: "2027-01-01T00:00:00Z",
+  });
+
+  it("is empty when nothing is processing", () => {
+    expect(
+      processingKey([
+        step({ photos: [photo("a", "ready"), photo("b", "failed")] }),
+      ]),
+    ).toBe("");
+  });
+
+  it("changes when a new photo starts processing, so polling starts over", () => {
+    const before = processingKey([
+      step({ photos: [photo("a", "processing")] }),
+    ]);
+    const after = processingKey([
+      step({ photos: [photo("a", "processing"), photo("b", "processing")] }),
+    ]);
+    expect(before).toBe("a");
+    expect(after).not.toBe(before);
+  });
+
+  it("does not depend on step order", () => {
+    const one = step({ id: "s1", photos: [photo("b", "processing")] });
+    const two = step({ id: "s2", photos: [photo("a", "processing")] });
+    expect(processingKey([one, two])).toBe(processingKey([two, one]));
+  });
 });

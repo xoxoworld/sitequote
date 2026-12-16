@@ -3,7 +3,7 @@
 import type { PatchStepBody } from "@sitequote/shared";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { messageFor } from "@/lib/action-messages";
+import { progressMessageFor } from "@/lib/action-messages";
 import { api, type ApiResult } from "@/lib/api";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,11 +14,11 @@ function id(value: string): string {
   return value;
 }
 
-/** Success or a 409 refreshes the page (a 409 means it is stale); returns the message to show. */
+/** Success, a 409 or a 404 refreshes the page (both mean it is stale); returns the message to show. */
 function settle(result: ApiResult<unknown>): string | null {
   if (!result.ok && result.status === 401) redirect("/login");
-  if (result.ok || result.status === 409) refresh();
-  return messageFor(result);
+  if (result.ok || result.status === 409 || result.status === 404) refresh();
+  return progressMessageFor(result);
 }
 
 const FIELDS = [

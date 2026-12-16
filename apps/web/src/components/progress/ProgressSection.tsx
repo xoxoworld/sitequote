@@ -1,10 +1,11 @@
 import type { ProgressView } from "@sitequote/shared";
 import { apiOrRedirect } from "@/lib/api";
 import { formatIsoDate } from "@/lib/format";
-import { dateRange, STATUS_LABEL } from "@/lib/progress-form";
+import { dateRange, processingKey, STATUS_LABEL } from "@/lib/progress-form";
 import { AddStepForm } from "./AddStepForm";
 import { Meter } from "./Meter";
 import { ProcessingWatcher } from "./ProcessingWatcher";
+import { ProgressNotice } from "./ProgressNotice";
 import { StepEditor } from "./StepEditor";
 import { StepOrderControls } from "./StepOrderControls";
 import { StepPhotos } from "./StepPhotos";
@@ -26,9 +27,7 @@ export async function ProgressSection({
     `/quotes/${quoteId}/progress`,
   );
   const ids = progress.steps.map((s) => s.id);
-  const processing = progress.steps.some((s) =>
-    s.photos.some((p) => p.state === "processing"),
-  );
+  const processing = processingKey(progress.steps);
 
   return (
     <section className={styles.section} aria-labelledby="progress-heading">
@@ -36,6 +35,7 @@ export async function ProgressSection({
         <h2 id="progress-heading">공정</h2>
         <Meter value={progress.overall} label="전체 진행률" />
       </div>
+      <ProgressNotice />
       {progress.closedAt ? (
         <p className="muted">
           고객 진행 화면은 {formatIsoDate(progress.closedAt)}에 닫혔습니다.
@@ -91,7 +91,7 @@ export async function ProgressSection({
         </ol>
       )}
       {canManage && <AddStepForm quoteId={quoteId} />}
-      <ProcessingWatcher active={processing} />
+      <ProcessingWatcher key={processing} active={processing !== ""} />
     </section>
   );
 }

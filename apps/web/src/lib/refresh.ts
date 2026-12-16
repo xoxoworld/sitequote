@@ -7,7 +7,10 @@ const MARGIN_SECONDS = 60;
 
 export type TokenPair = { accessToken: string; refreshToken: string };
 
-export function needsRefresh(accessToken: string | undefined, nowSec: number): boolean {
+export function needsRefresh(
+  accessToken: string | undefined,
+  nowSec: number,
+): boolean {
   if (!accessToken) return true;
   const exp = decodeExp(accessToken);
   return exp === null || exp - nowSec <= MARGIN_SECONDS;
@@ -46,14 +49,24 @@ type Held = { result: Promise<TokenPair | null>; settledAt: number | null };
  * held. Per process: with more than one web instance, this needs a shared store.
  */
 export function createRefresher(
-  run: (refreshToken: string, forward: Record<string, string>) => Promise<TokenPair | null>,
-  { holdMs = 30_000, now = Date.now }: { holdMs?: number; now?: () => number } = {},
+  run: (
+    refreshToken: string,
+    forward: Record<string, string>,
+  ) => Promise<TokenPair | null>,
+  {
+    holdMs = 30_000,
+    now = Date.now,
+  }: { holdMs?: number; now?: () => number } = {},
 ) {
   const held = new Map<string, Held>();
-  return (refreshToken: string, forward: Record<string, string> = {}): Promise<TokenPair | null> => {
+  return (
+    refreshToken: string,
+    forward: Record<string, string> = {},
+  ): Promise<TokenPair | null> => {
     const t = now();
     for (const [key, entry] of held) {
-      if (entry.settledAt !== null && t - entry.settledAt > holdMs) held.delete(key);
+      if (entry.settledAt !== null && t - entry.settledAt > holdMs)
+        held.delete(key);
     }
     const existing = held.get(refreshToken);
     if (existing) return existing.result;
@@ -68,4 +81,6 @@ export function createRefresher(
   };
 }
 
-export const refreshSession = createRefresher((refreshToken, forward) => fetchRefresh(refreshToken, fetch, forward));
+export const refreshSession = createRefresher((refreshToken, forward) =>
+  fetchRefresh(refreshToken, fetch, forward),
+);

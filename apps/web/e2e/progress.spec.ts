@@ -249,3 +249,38 @@ test.describe("an estimator on a contracted quote", () => {
     );
   });
 });
+
+test.describe("a stale page", () => {
+  test.use({ storageState: estimator });
+
+  test("saving a step a manager just deleted says so in Korean and drops the step", async ({
+    page,
+  }) => {
+    const { quoteId } = await acceptedQuote(`공정삭제됨${Date.now()}`);
+    await page.goto(`/quotes/${quoteId}`);
+    const waterproofing = step(page, "방수");
+    await waterproofing.getByRole("button", { name: "기록" }).click();
+    await waterproofing.getByLabel("상태").selectOption("done");
+
+    const { managerToken } = users();
+    const { steps } = await call<{ steps: { id: string; name: string }[] }>(
+      "GET",
+      `/quotes/${quoteId}/progress`,
+      undefined,
+      managerToken,
+    );
+    await call(
+      "DELETE",
+      `/progress/steps/${steps.find((s) => s.name === "방수")!.id}`,
+      undefined,
+      managerToken,
+    );
+
+    await waterproofing.getByRole("button", { name: "저장" }).click();
+    await expect(
+      page.getByText("다른 사람이 이미 지웠습니다. 화면을 새로 고쳤습니다."),
+    ).toBeVisible();
+    await expect(page.locator("[data-step]")).toHaveCount(1);
+    await expect(page.getByText("다른 사람이 이미 지웠습니다. 화면을 새로 고쳤습니다.")).toBeVisible();
+  });
+});

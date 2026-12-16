@@ -96,3 +96,16 @@ export function dateRange(
   if (end) return `~ ${end}`;
   return null;
 }
+
+/**
+ * The ids of every photo still being prepared, sorted; empty when none is. The section's polling
+ * restarts whenever this changes, so a new upload gets its own refresh budget.
+ */
+export function processingKey(steps: Pick<StepView, "photos">[]): string {
+  return steps
+    .flatMap((s) =>
+      s.photos.filter((p) => p.state === "processing").map((p) => p.id),
+    )
+    .sort()
+    .join(",");
+}
