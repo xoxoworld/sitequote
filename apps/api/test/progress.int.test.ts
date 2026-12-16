@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import type { MemoryMailer } from '../src/mail/mailer.js';
+import type { OutboxWorker } from '../src/outbox/outbox.worker.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './helpers/app.js';
 import { bearer } from './helpers/auth.js';
@@ -28,6 +30,8 @@ describe('progress', () => {
   let restoreEnv: () => void;
   let prisma: PrismaService;
   let server: App;
+  let worker: OutboxWorker;
+  let mailer: MemoryMailer;
 
   const stepsOf = (quoteId: string) =>
     prisma.progressStep.findMany({
@@ -41,6 +45,10 @@ describe('progress', () => {
     prisma = app.get(
       (await import('../src/prisma/prisma.service.js')).PrismaService,
     );
+    worker = app.get(
+      (await import('../src/outbox/outbox.worker.js')).OutboxWorker,
+    );
+    mailer = app.get((await import('../src/mail/mailer.js')).MAILER);
   });
   afterAll(async () => {
     await app.close();
@@ -49,6 +57,108 @@ describe('progress', () => {
   beforeEach(async () => {
     await resetDb();
     resetThrottle(app);
+    mailer.sent.length = 0;
+  });
+
+  describe('completion', () => {
+    type Company = Awaited<ReturnType<typeof acceptedQuote>>;
+    const EMAIL = 'customer@example.com';
+    const ids = async (q: Company) =>
+      (
+        await request(server)
+          .get(`/v1/quotes/${q.quoteId}/progress`)
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body.steps.map((s: { id: string }) => s.id) as string[];
+    const setStatus = (q: Company, stepId: string, status: string) =>
+      request(server)
+        .patch(`/v1/progress/steps/${stepId}`)
+        .set(bearer(q.estimator.accessToken))
+        .send({ status })
+        .expect(200);
+    const emailRows = () =>
+      prisma.outboxMessage.findMany({
+        where: { kind: 'progress_complete_email' },
+      });
+    const version = (q: Company) =>
+      prisma.quoteVersion.findFirstOrThrow({
+        where: { quoteId: q.quoteId, versionNo: 1 },
+      });
+
+    it('the first full completion writes one email row; undo and redo writes none', async () => {
+      const q = await acceptedQuote(server, { customerEmail: EMAIL });
+      const [a, b] = await ids(q);
+      await setStatus(q, a!, 'done');
+      expect(await emailRows()).toHaveLength(0);
+      await setStatus(q, b!, 'done');
+      expect(await emailRows()).toHaveLength(1);
+      const first = await version(q);
+      expect(first.progressCompletedAt).not.toBeNull();
+      expect(first.progressFirstCompletedAt).not.toBeNull();
+      await setStatus(q, b!, 'in_progress');
+      expect((await version(q)).progressCompletedAt).toBeNull();
+      await setStatus(q, b!, 'done');
+      expect(await emailRows()).toHaveLength(1);
+      expect((await version(q)).progressFirstCompletedAt).toEqual(
+        first.progressFirstCompletedAt,
+      );
+    });
+
+    it('no customer email: first completion is recorded, no email row, later completions write none', async () => {
+      const q = await acceptedQuote(server);
+      const [a, b] = await ids(q);
+      await setStatus(q, a!, 'done');
+      await setStatus(q, b!, 'done');
+      expect((await version(q)).progressFirstCompletedAt).not.toBeNull();
+      await setStatus(q, b!, 'pending');
+      await setStatus(q, b!, 'done');
+      expect(await emailRows()).toHaveLength(0);
+    });
+
+    it('two staff finishing the last two steps at once: one first-completed time, one email row', async () => {
+      const q = await acceptedQuote(server, { customerEmail: EMAIL });
+      const [a, b] = await ids(q);
+      await Promise.all([setStatus(q, a!, 'done'), setStatus(q, b!, 'done')]);
+      expect(await emailRows()).toHaveLength(1);
+      expect((await version(q)).progressCompletedAt).not.toBeNull();
+    });
+
+    it('deleting the only unfinished step completes the version; adding a step un-completes it', async () => {
+      const q = await acceptedQuote(server, { customerEmail: EMAIL });
+      const [a, b] = await ids(q);
+      await setStatus(q, a!, 'done');
+      await request(server)
+        .delete(`/v1/progress/steps/${b}`)
+        .set(bearer(q.manager.accessToken))
+        .expect(204);
+      expect((await version(q)).progressCompletedAt).not.toBeNull();
+      expect(await emailRows()).toHaveLength(1);
+      await request(server)
+        .post(`/v1/quotes/${q.quoteId}/progress/steps`)
+        .set(bearer(q.manager.accessToken))
+        .send({ name: '보수' })
+        .expect(201);
+      expect((await version(q)).progressCompletedAt).toBeNull();
+    });
+
+    it('the worker sends the completion email with the link and closing date', async () => {
+      const q = await acceptedQuote(server, { customerEmail: EMAIL });
+      for (const id of await ids(q)) await setStatus(q, id, 'done');
+      const [row] = await emailRows();
+      await worker.process(row!.id);
+      expect(mailer.sent).toHaveLength(1);
+      const mail = mailer.sent[0]!;
+      expect(mail.to).toBe(EMAIL);
+      expect(mail.subject).toContain('공사가 완료되었습니다');
+      expect(mail.text).toContain(`/q/${q.token}`);
+      const closes = new Date(
+        (await version(q)).progressCompletedAt!.getTime() + 90 * 86_400_000,
+      );
+      const closesOn = new Date(closes.getTime() + 9 * 3_600_000)
+        .toISOString()
+        .slice(0, 10);
+      expect(mail.text).toContain(closesOn);
+    });
   });
 
   describe('steps on acceptance', () => {

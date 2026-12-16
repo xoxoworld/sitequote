@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { ProgressView, StepView } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
+import { OutboxService } from '../outbox/outbox.service.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { isCalendarDate } from '../quotes/quote-number.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
@@ -30,7 +31,10 @@ const WITH_PHOTOS = {
 /** Construction steps of accepted versions (spec stage 6). */
 @Injectable()
 export class StepsService {
-  constructor(private readonly tenantDb: TenantDb) {}
+  constructor(
+    private readonly tenantDb: TenantDb,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /** The version's starting steps, written in the acceptance's transaction. */
   async createForAcceptance(
@@ -70,7 +74,7 @@ export class StepsService {
     quoteId: string,
     name: string,
   ): Promise<StepView<Date>> {
-    return this.tenantDb.for(actor.tenantId).$transaction(async (tx) => {
+    return this.write(actor.tenantId, async (tx) => {
       const versionId = await this.lockAccepted(tx, quoteId);
       const last = await tx.progressStep.findFirst({
         where: { versionId },
@@ -100,7 +104,7 @@ export class StepsService {
     if (dto.name !== undefined && actor.role === 'estimator') {
       throw new ForbiddenException('Only owner, manager may rename a step');
     }
-    return this.tenantDb.for(actor.tenantId).$transaction(async (tx) => {
+    return this.write(actor.tenantId, async (tx) => {
       const current = await this.lockStep(tx, stepId);
       const startDate = pickDate(dto.startDate, current.startDate);
       const endDate = pickDate(dto.endDate, current.endDate);
@@ -132,7 +136,7 @@ export class StepsService {
   }
 
   async remove(actor: Principal, stepId: string): Promise<void> {
-    await this.tenantDb.for(actor.tenantId).$transaction(async (tx) => {
+    await this.write(actor.tenantId, async (tx) => {
       const step = await this.lockStep(tx, stepId);
       await tx.progressStep.delete({ where: { id: stepId } });
       await this.syncCompletion(tx, actor.tenantId, step.versionId);
@@ -170,29 +174,66 @@ export class StepsService {
 
   /**
    * Keeps the version's completion time true: set while every step (at least one) is done,
-   * cleared otherwise. Runs last in every step write, under the version lock.
+   * cleared otherwise. The first completion ever also writes the customer's email (when there
+   * is an address then); later ones never do. Runs last in every step write, under the version
+   * lock, so two writers cannot both see themselves finishing the job.
    */
   async syncCompletion(
     tx: TenantTx,
-    _tenantId: string,
+    tenantId: string,
     versionId: string,
   ): Promise<void> {
-    const [all, done] = await Promise.all([
+    const [all, done, version] = await Promise.all([
       tx.progressStep.count({ where: { versionId } }),
       tx.progressStep.count({ where: { versionId, status: 'done' } }),
+      tx.quoteVersion.findFirstOrThrow({
+        where: { id: versionId },
+        select: {
+          progressCompletedAt: true,
+          progressFirstCompletedAt: true,
+          quote: { select: { request: { select: { customerEmail: true } } } },
+        },
+      }),
     ]);
     const complete = all > 0 && all === done;
-    if (complete) {
-      await tx.quoteVersion.updateMany({
-        where: { id: versionId, progressCompletedAt: null },
-        data: { progressCompletedAt: new Date() },
-      });
-    } else {
-      await tx.quoteVersion.updateMany({
-        where: { id: versionId, progressCompletedAt: { not: null } },
-        data: { progressCompletedAt: null },
+    if (!complete) {
+      if (version.progressCompletedAt) {
+        await tx.quoteVersion.update({
+          where: { id: versionId },
+          data: { progressCompletedAt: null },
+        });
+      }
+      return;
+    }
+    if (version.progressCompletedAt) return;
+    const now = new Date();
+    const first = !version.progressFirstCompletedAt;
+    await tx.quoteVersion.update({
+      where: { id: versionId },
+      data: {
+        progressCompletedAt: now,
+        ...(first && { progressFirstCompletedAt: now }),
+      },
+    });
+    if (first && version.quote.request.customerEmail) {
+      await this.outbox.add(tx, {
+        tenantId,
+        kind: 'progress_complete_email',
+        versionId,
+        dedupeKey: 'once',
+        payload: {},
       });
     }
+  }
+
+  /** A step write: one transaction, then the outbox is told at once (a completion email). */
+  private async write<T>(
+    tenantId: string,
+    fn: (tx: TenantTx) => Promise<T>,
+  ): Promise<T> {
+    const result = await this.tenantDb.for(tenantId).$transaction(fn);
+    this.outbox.kick();
+    return result;
   }
 
   private async read(

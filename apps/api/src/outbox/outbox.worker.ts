@@ -13,7 +13,12 @@ import { DocumentsService } from '../documents/documents.service.js';
 import type { OutboxMessage } from '../generated/prisma/client.js';
 import { deriveLinkToken } from '../links/link-token.js';
 import { MAILER, type Mail, type Mailer } from '../mail/mailer.js';
-import { expiryReminderEmail, linkEmail } from '../mail/templates.js';
+import {
+  expiryReminderEmail,
+  linkEmail,
+  progressCompleteEmail,
+} from '../mail/templates.js';
+import { closesAt } from '../progress/progress-views.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { OutboxDispatcher } from './outbox.dispatcher.js';
@@ -116,6 +121,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     if (!link || link.revokedAt) return null;
     if (row.kind === 'expiry_reminder' && link.version.status !== 'sent')
       return null;
+    if (row.kind === 'progress_complete_email' && link.version.progressClosedAt)
+      return null;
     const request = link.version.quote.request;
     if (!request.customerEmail) return null;
     const token = deriveLinkToken(
@@ -132,7 +139,17 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     const rendered =
       row.kind === 'quote_link_email'
         ? linkEmail(input)
-        : expiryReminderEmail(input);
+        : row.kind === 'progress_complete_email'
+          ? progressCompleteEmail({
+              ...input,
+              closesOn: seoulDate(
+                closesAt(
+                  link.version.progressCompletedAt ??
+                    link.version.progressFirstCompletedAt,
+                )!,
+              ),
+            })
+          : expiryReminderEmail(input);
     return {
       to: request.customerEmail,
       ...rendered,
@@ -140,3 +157,6 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     };
   }
 }
+
+/** The calendar day in Seoul, YYYY-MM-DD. */
+const seoulDate = (d: Date) => isoDate(new Date(d.getTime() + 9 * 3_600_000));
