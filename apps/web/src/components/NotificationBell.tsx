@@ -3,7 +3,7 @@
 import type { NotificationView } from "@sitequote/shared";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { io, type Socket } from "socket.io-client";
+import { io } from "socket.io-client";
 import {
   listNotifications,
   markAllRead,
@@ -11,16 +11,15 @@ import {
   unreadCount,
 } from "@/app/(staff)/notifications/actions";
 import { formatDateTime } from "@/lib/format";
+import { connectNotifications } from "@/lib/notification-socket";
 import { notificationHref, notificationText } from "@/lib/notification-text";
 import styles from "./NotificationBell.module.css";
 
-type Ticket = { ticket: string; url: string };
-
 /** A fresh single-use ticket from the web server, or null when signed out or unavailable. */
-async function fetchTicket(): Promise<Ticket | null> {
+async function fetchTicket(): Promise<string | null> {
   try {
     const res = await fetch("/realtime/ticket", { method: "POST" });
-    return res.ok ? ((await res.json()) as Ticket) : null;
+    return res.ok ? ((await res.json()) as { ticket: string }).ticket : null;
   } catch {
     return null;
   }
@@ -28,9 +27,15 @@ async function fetchTicket(): Promise<Ticket | null> {
 
 /**
  * The bell in the staff header: unread count, the latest notifications, and a socket that
- * tells it when there is something new. Every (re)connection uses a new ticket.
+ * tells it when there is something new. `socketUrl` is the API as browsers reach it.
  */
-export function NotificationBell({ initialUnread }: { initialUnread: number }) {
+export function NotificationBell({
+  initialUnread,
+  socketUrl,
+}: {
+  initialUnread: number;
+  socketUrl: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [unread, setUnread] = useState(initialUnread);
@@ -54,50 +59,22 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     if (list) setItems(list);
   }, []);
 
-  useEffect(() => {
-    let stopped = false;
-    let socket: Socket | null = null;
-    let failures = 0;
-    void (async () => {
-      const first = await fetchTicket();
-      if (!first || stopped) return;
-      let pending: string | null = first.ticket;
-      socket = io(first.url, {
-        transports: ["websocket"],
-        reconnectionDelayMax: 30_000,
-        auth: (cb) => {
-          if (pending) {
-            cb({ ticket: pending });
-            pending = null;
-            return;
-          }
-          void fetchTicket().then((t) => cb({ ticket: t?.ticket ?? "" }));
+  useEffect(
+    () =>
+      connectNotifications({
+        url: socketUrl,
+        fetchTicket,
+        createSocket: io,
+        // Anything sent while the socket was down is only in the database: count again.
+        onReady: () => void reload(),
+        onNotification: (quoteId) => {
+          void reload();
+          if (live.current.pathname === `/quotes/${quoteId}`) router.refresh();
         },
-      });
-      socket.on("ready", () => {
-        failures = 0;
-        setConnected(true);
-      });
-      socket.on("notification", ({ quoteId }: { quoteId: string }) => {
-        void reload();
-        if (live.current.pathname === `/quotes/${quoteId}`) router.refresh();
-      });
-      // The server closed it (a refused ticket, or the periodic re-check): come back later.
-      socket.on("disconnect", (reason) => {
-        setConnected(false);
-        if (reason !== "io server disconnect" || stopped) return;
-        failures += 1;
-        setTimeout(
-          () => !stopped && socket?.connect(),
-          Math.min(30_000, 1_000 * 2 ** (failures - 1)),
-        );
-      });
-    })();
-    return () => {
-      stopped = true;
-      socket?.disconnect();
-    };
-  }, [reload, router]);
+        onConnectionChange: setConnected,
+      }),
+    [socketUrl, reload, router],
+  );
 
   useEffect(() => {
     if (!open) return;

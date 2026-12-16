@@ -1,9 +1,8 @@
 import { api } from "@/lib/api";
-import { apiPublicUrl } from "@/lib/server-env";
 
 /**
- * Trades the signed-in staff member's cookie for a single-use socket ticket and tells the
- * browser where the socket lives. The access token itself never reaches the browser.
+ * Trades the signed-in staff member's cookie for a single-use socket ticket. The access
+ * token itself never reaches the browser.
  */
 export async function POST(request: Request): Promise<Response> {
   // Only this site's own pages ask (browsers send Sec-Fetch-Site; other clients get no cookie).
@@ -17,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
       { status: result.status },
     );
   return Response.json(
-    { ticket: result.data.ticket, url: apiPublicUrl() },
+    { ticket: result.data.ticket },
     { headers: { "cache-control": "no-store" } },
   );
 }

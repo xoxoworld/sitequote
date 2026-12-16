@@ -5,6 +5,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import headerStyles from "@/components/StaffHeader.module.css";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getMe } from "@/lib/me";
+import { apiPublicUrl } from "@/lib/server-env";
 import { signOut } from "../login/actions";
 import { unreadCount } from "./notifications/actions";
 import styles from "./staff.module.css";
@@ -57,5 +58,10 @@ async function User() {
 }
 
 async function Bell() {
-  return <NotificationBell initialUnread={await unreadCount()} />;
+  return (
+    <NotificationBell
+      initialUnread={await unreadCount()}
+      socketUrl={apiPublicUrl()}
+    />
+  );
 }
