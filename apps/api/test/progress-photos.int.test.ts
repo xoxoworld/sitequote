@@ -124,6 +124,36 @@ describe('step photos', () => {
     await upload(stepId, token, fixture('photo.png'), 'p.png').expect(409);
   });
 
+  it('a slow storage put (over the 5 s transaction limit) still uploads, and does not hold up step edits', async () => {
+    const q = await acceptedQuote(server);
+    const stepId = await firstStep(q);
+    const put = storage.put.bind(storage);
+    const spy = vi.spyOn(storage, 'put').mockImplementation(async (...args) => {
+      await new Promise((r) => setTimeout(r, 6000));
+      return put(...args);
+    });
+    try {
+      const uploading = upload(
+        stepId,
+        q.manager.accessToken,
+        fixture('photo.png'),
+        'slow.png',
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      const started = Date.now();
+      await request(server)
+        .patch(`/v1/progress/steps/${stepId}`)
+        .set(bearer(q.estimator.accessToken))
+        .send({ memo: '업로드 중 수정' })
+        .expect(200);
+      expect(Date.now() - started).toBeLessThan(2000);
+      const res = await uploading.expect(201);
+      expect(res.body.state).toBe('processing');
+    } finally {
+      spy.mockRestore();
+    }
+  }, 20_000);
+
   it('a truncated jpeg is marked failed and the job does not retry', async () => {
     const q = await acceptedQuote(server);
     const stepId = await firstStep(q);

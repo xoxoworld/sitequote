@@ -285,6 +285,28 @@ describe('progress', () => {
       await request(server).get(`/v1/public/links/${q.token}/pdf`).expect(404);
     });
 
+    it('completed 91 days ago and nobody opened the link: a staff reopening still closes it', async () => {
+      const q = await acceptedQuote(server);
+      const [a, b] = await steps(q);
+      for (const s of [a!, b!])
+        await request(server)
+          .patch(`/v1/progress/steps/${s.id}`)
+          .set(bearer(q.manager.accessToken))
+          .send({ status: 'done' })
+          .expect(200);
+      await completedDaysAgo(q, 91);
+      await request(server)
+        .patch(`/v1/progress/steps/${a!.id}`)
+        .set(bearer(q.estimator.accessToken))
+        .send({ status: 'in_progress', percent: 50 })
+        .expect(200);
+      const v = await prisma.quoteVersion.findFirstOrThrow({
+        where: { quoteId: q.quoteId, versionNo: 1 },
+      });
+      expect(v.progressClosedAt).not.toBeNull();
+      await view(q.token).expect(404);
+    });
+
     it('completed 89 days ago: still open, with the closing date', async () => {
       const q = await acceptedQuote(server);
       await completedDaysAgo(q, 89);

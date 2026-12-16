@@ -19,6 +19,7 @@ import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
 import { groupSteps } from './group-steps.js';
 import { queuePhotoDelete } from './photos.service.js';
 import {
+  closesAt,
   progressView,
   publicProgressView,
   stepView,
@@ -226,6 +227,7 @@ export class StepsService {
         select: {
           progressCompletedAt: true,
           progressFirstCompletedAt: true,
+          progressClosedAt: true,
           quote: { select: { request: { select: { customerEmail: true } } } },
         },
       }),
@@ -233,9 +235,16 @@ export class StepsService {
     const complete = all > 0 && all === done;
     if (!complete) {
       if (version.progressCompletedAt) {
+        // Reopened after the link's 90 days ran out (nobody recorded the closure yet, e.g. the
+        // server slept): the link closed then, and stays closed.
+        const closes = closesAt(version.progressCompletedAt)!;
+        const overdue = !version.progressClosedAt && closes <= new Date();
         await tx.quoteVersion.update({
           where: { id: versionId },
-          data: { progressCompletedAt: null },
+          data: {
+            progressCompletedAt: null,
+            ...(overdue && { progressClosedAt: new Date() }),
+          },
         });
       }
       return;

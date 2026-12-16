@@ -73,8 +73,18 @@ export class PhotosService {
     }
     const photoId = crypto.randomUUID();
     const keys = photoKeys(this.storage, actor.tenantId, photoId);
+    // A cheap check first, so an unknown step never touches storage. The original is stored
+    // before the transaction: a slow put must not hold the version lock (or outlive the
+    // transaction's time limit). The checks are repeated under the lock; a refusal there
+    // deletes what was stored.
+    const exists = await this.tenantDb
+      .for(actor.tenantId)
+      .progressStep.count({ where: { id: stepId } });
+    if (!exists) throw new NotFoundException();
     let stored = false;
     try {
+      await this.storage.put(keys.original, bytes, contentType);
+      stored = true;
       const photo = await this.tenantDb
         .for(actor.tenantId)
         .$transaction(async (tx) => {
@@ -97,8 +107,6 @@ export class PhotosService {
               `A step holds at most ${MAX_PHOTOS_PER_STEP} photos`,
             );
           }
-          await this.storage.put(keys.original, bytes, contentType);
-          stored = true;
           const created = await tx.stepPhoto.create({
             data: {
               id: photoId,

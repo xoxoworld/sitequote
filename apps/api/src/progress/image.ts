@@ -5,6 +5,8 @@ export type PhotoType = 'image/jpeg' | 'image/png' | 'image/webp';
 /** Long edges of the rendered sizes. */
 export const VIEW_PX = 1600;
 export const THUMB_PX = 400;
+/** Largest image decoded (100 MP): a small file that unpacks to a huge one is refused. */
+export const MAX_INPUT_PIXELS = 100_000_000;
 
 /** The photo's type from its first bytes; the name and Content-Type are not trusted. */
 export function sniffImage(bytes: Buffer): PhotoType | null {
@@ -43,7 +45,7 @@ export async function renderSizes(
   bytes: Buffer,
 ): Promise<{ view: Buffer; thumb: Buffer }> {
   const size = (px: number) =>
-    sharp(bytes, { failOn: 'truncated' })
+    sharp(bytes, { failOn: 'truncated', limitInputPixels: MAX_INPUT_PIXELS })
       .rotate()
       .resize(px, px, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 80 })
