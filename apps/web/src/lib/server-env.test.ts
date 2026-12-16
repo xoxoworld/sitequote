@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiUrl } from "./server-env";
+import { apiPublicUrl, apiUrl } from "./server-env";
 
 describe("apiUrl", () => {
   it("throws when API_URL is missing", () => {
@@ -8,5 +8,22 @@ describe("apiUrl", () => {
 
   it("returns API_URL without a trailing slash", () => {
     expect(apiUrl({ API_URL: "http://localhost:4000/" })).toBe("http://localhost:4000");
+  });
+});
+
+describe("apiPublicUrl", () => {
+  it("is API_PUBLIC_URL when set, without a trailing slash", () => {
+    expect(
+      apiPublicUrl({
+        API_URL: "http://api:4000",
+        API_PUBLIC_URL: "https://api.example.com/",
+      }),
+    ).toBe("https://api.example.com");
+  });
+
+  it("falls back to API_URL", () => {
+    expect(apiPublicUrl({ API_URL: "http://localhost:4000/" })).toBe(
+      "http://localhost:4000",
+    );
   });
 });

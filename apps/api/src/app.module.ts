@@ -13,6 +13,8 @@ import { parseEnv, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
 import { MeModule } from './me/me.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
 import { OutboxModule } from './outbox/outbox.module.js';
 import { ExpiryModule } from './links/expiry.module.js';
 import { PublicLinksModule } from './links/public-links.module.js';
@@ -81,6 +83,8 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     QuoteRequestsModule,
     QuotesModule,
     OutboxModule,
+    NotificationsModule,
+    RealtimeModule,
     PublicLinksModule,
     ExpiryModule,
   ],

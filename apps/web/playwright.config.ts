@@ -54,7 +54,7 @@ export default defineConfig({
       command: "npm run start -w apps/web",
       cwd: "../..",
       url: "http://localhost:3000/login",
-      env: { API_URL: "http://localhost:4000", WEB_PROXY_SECRET },
+      env: { API_URL: "http://localhost:4000", API_PUBLIC_URL: "http://localhost:4000", WEB_PROXY_SECRET },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },

@@ -7,3 +7,15 @@ export function apiUrl(env: Record<string, string | undefined> = process.env): s
   if (!url) throw new Error("API_URL is not set");
   return url.replace(/\/+$/, "");
 }
+
+/**
+ * The API's address as browsers reach it (the notification socket). Defaults to API_URL;
+ * set API_PUBLIC_URL when the web server reaches the API by a private address.
+ */
+export function apiPublicUrl(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return env.API_PUBLIC_URL
+    ? env.API_PUBLIC_URL.replace(/\/+$/, "")
+    : apiUrl(env);
+}

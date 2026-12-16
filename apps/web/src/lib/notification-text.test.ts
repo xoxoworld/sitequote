@@ -1,0 +1,52 @@
+import type { NotificationKind, NotificationView } from "@sitequote/shared";
+import { describe, expect, it } from "vitest";
+import { notificationHref, notificationText } from "./notification-text";
+
+const n = (
+  kind: NotificationKind,
+  actorName: string | null = "이팀장",
+): NotificationView => ({
+  id: "n1",
+  kind,
+  quoteId: "q1",
+  quoteNumber: "Q-2026-0001",
+  versionNo: 2,
+  customerName: "김민지",
+  actorName,
+  createdAt: "2026-12-16T03:00:00.000Z",
+  readAt: null,
+});
+
+describe("notificationText", () => {
+  it.each([
+    ["submitted", "이팀장님이 Q-2026-0001 2판 승인을 요청했습니다."],
+    [
+      "approved",
+      "이팀장님이 Q-2026-0001 2판을 승인했습니다. 고객에게 보낼 수 있습니다.",
+    ],
+    ["rejected", "이팀장님이 Q-2026-0001 2판을 반려했습니다."],
+  ] as const)("%s names the staff member", (kind, text) => {
+    expect(notificationText(n(kind))).toBe(text);
+  });
+
+  it.each([
+    [
+      "customer_accepted",
+      "김민지 님이 Q-2026-0001 2판을 승인했습니다. 계약이 확정되었습니다.",
+    ],
+    [
+      "customer_requested_changes",
+      "김민지 님이 Q-2026-0001 2판의 수정을 요청했습니다.",
+    ],
+    ["customer_declined", "김민지 님이 Q-2026-0001 2판을 거절했습니다."],
+    ["expiring_soon", "Q-2026-0001 2판의 유효기간이 3일 남았습니다."],
+  ] as const)("%s needs no staff name", (kind, text) => {
+    expect(notificationText(n(kind, null))).toBe(text);
+  });
+});
+
+describe("notificationHref", () => {
+  it("opens the quote at that version", () => {
+    expect(notificationHref(n("submitted"))).toBe("/quotes/q1?v=2");
+  });
+});
