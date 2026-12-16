@@ -4,12 +4,14 @@ import { Suspense } from "react";
 import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
 import { ItemsTable } from "@/components/ItemsTable";
+import { ProgressSection } from "@/components/progress/ProgressSection";
 import { ReviewActions } from "@/components/ReviewActions";
 import { UnsavedChangesProvider } from "@/components/UnsavedChanges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusTrack } from "@/components/StatusTrack";
 import { apiOrRedirect } from "@/lib/api";
 import { formatPhone } from "@/lib/format";
+import { getMe } from "@/lib/me";
 import styles from "./quote.module.css";
 
 const LIVE: QuoteStatus[] = ["draft", "in_review", "ready_to_send", "sent"];
@@ -108,10 +110,18 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
       )}
       </UnsavedChangesProvider>
 
+      {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
+
       <section className={styles.history}>
         <h2>이력</h2>
         <History entries={version.history} />
       </section>
     </>
   );
+}
+
+/** Owners and managers add, rename, move and delete steps; the API enforces the same rule. */
+async function canManageSteps(): Promise<boolean> {
+  const me = await getMe();
+  return me.role === "owner" || me.role === "manager";
 }

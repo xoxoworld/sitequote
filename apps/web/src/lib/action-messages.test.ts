@@ -75,3 +75,13 @@ describe("messageFor (sending)", () => {
     );
   });
 });
+
+describe("progress messages", () => {
+  it.each([
+    ["The steps changed; reload and try again", "다른 사람이 공정을 바꿨습니다. 화면을 새로 고쳤습니다."],
+    ["startDate must not be after endDate", "시작일이 종료일보다 늦습니다."],
+    ["percent can be set only while the step is in progress", "진행률은 진행 중일 때만 입력할 수 있습니다."],
+  ])("%s", (message, text) => {
+    expect(messageFor({ ok: false, status: 409, message })).toBe(text);
+  });
+});

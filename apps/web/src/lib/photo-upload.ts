@@ -15,10 +15,13 @@ const MESSAGES: Record<number, string> = {
 
 /** What the staff screen says for an upload that did not go through. */
 export function uploadMessage(status: number): string {
-  return MESSAGES[status] ?? "사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  return (
+    MESSAGES[status] ?? "사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요."
+  );
 }
 
-const refuse = (status: number) => Response.json({ message: uploadMessage(status) }, { status });
+const refuse = (status: number) =>
+  Response.json({ message: uploadMessage(status) }, { status });
 
 /**
  * Passes a photo upload from the browser to the API as a stream, so the web server never holds
@@ -26,20 +29,29 @@ const refuse = (status: number) => Response.json({ message: uploadMessage(status
  */
 export async function forwardPhotoUpload(
   request: Request,
-  deps: { url: string; headers: Record<string, string>; fetchImpl?: typeof fetch },
+  deps: {
+    url: string;
+    headers: Record<string, string>;
+    fetchImpl?: typeof fetch;
+  },
 ): Promise<Response> {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return refuse(403);
   const length = Number(request.headers.get("content-length") ?? NaN);
   if (!Number.isFinite(length) || length > MAX_UPLOAD_BYTES) return refuse(413);
   const type = request.headers.get("content-type") ?? "";
-  if (!type.startsWith("multipart/form-data") || !request.body) return refuse(400);
+  if (!type.startsWith("multipart/form-data") || !request.body)
+    return refuse(400);
 
   let res: Response;
   try {
     res = await (deps.fetchImpl ?? fetch)(deps.url, {
       method: "POST",
-      headers: { ...deps.headers, "content-type": type, "content-length": String(length) },
+      headers: {
+        ...deps.headers,
+        "content-type": type,
+        "content-length": String(length),
+      },
       body: request.body,
       duplex: "half",
       cache: "no-store",

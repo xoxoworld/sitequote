@@ -244,3 +244,16 @@ export type PublicProgressView<D = string> = {
   closesAt: D | null;
   steps: PublicStepView[];
 };
+
+/** PATCH /progress/steps/:stepId — only the fields being changed; null clears a date or the memo. */
+export type PatchStepBody = {
+  name?: string;
+  /** YYYY-MM-DD */
+  startDate?: string | null;
+  /** YYYY-MM-DD */
+  endDate?: string | null;
+  status?: StepStatus;
+  /** Only while the resulting status is in_progress. */
+  percent?: number;
+  memo?: string | null;
+};
