@@ -78,6 +78,9 @@ describe('openapi and errors', () => {
         '/v1/quotes/{id}/progress/steps',
         '/v1/quotes/{id}/progress/order',
         '/v1/progress/steps/{stepId}',
+        '/v1/progress/steps/{stepId}/photos',
+        '/v1/progress/photos/{photoId}',
+        '/v1/progress/photos/{photoId}/{size}',
       ]),
     );
   });

@@ -39,6 +39,14 @@ describe('storage', () => {
     expect(await storage.get(storage.keyFor('missing', 'x.pdf'))).toBeNull();
   });
 
+  it('delete removes the object; deleting a missing key resolves', async () => {
+    const key = storage.keyFor('photos', 'a', 'gone.webp');
+    await storage.put(key, Buffer.from('x'), 'image/webp');
+    await storage.delete(key);
+    expect(await storage.get(key)).toBeNull();
+    await expect(storage.delete(key)).resolves.toBeUndefined();
+  });
+
   it('keys carry the test prefix', () => {
     expect(storage.keyFor('pdf', 't', 'v.pdf')).toMatch(
       /^test-[0-9a-f-]+\/pdf\/t\/v\.pdf$/,

@@ -8,10 +8,12 @@ import {
 import type { ProgressView, StepView } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { isCalendarDate } from '../quotes/quote-number.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
 import { groupSteps } from './group-steps.js';
+import { queuePhotoDelete } from './photos.service.js';
 import { progressView, stepView } from './progress-views.js';
 import { applyStepPatch } from './step-rules.js';
 import type { PatchStepDto } from './steps.dto.js';
@@ -34,6 +36,7 @@ export class StepsService {
   constructor(
     private readonly tenantDb: TenantDb,
     private readonly outbox: OutboxService,
+    private readonly storage: StorageService,
   ) {}
 
   /** The version's starting steps, written in the acceptance's transaction. */
@@ -138,7 +141,18 @@ export class StepsService {
   async remove(actor: Principal, stepId: string): Promise<void> {
     await this.write(actor.tenantId, async (tx) => {
       const step = await this.lockStep(tx, stepId);
+      const photos = await tx.stepPhoto.findMany({
+        where: { stepId },
+        select: { id: true },
+      });
       await tx.progressStep.delete({ where: { id: stepId } });
+      for (const p of photos) {
+        await queuePhotoDelete(this.outbox, this.storage, tx, {
+          tenantId: actor.tenantId,
+          versionId: step.versionId,
+          photoId: p.id,
+        });
+      }
       await this.syncCompletion(tx, actor.tenantId, step.versionId);
     });
   }

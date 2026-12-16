@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { readFileSync } from 'node:fs';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './helpers/app.js';
@@ -7,6 +8,8 @@ import { companyWithMember } from './helpers/company.js';
 import { resetDb } from './helpers/db.js';
 import { acceptedQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
+
+const PNG = readFileSync(new URL('./fixtures/photo.png', import.meta.url));
 
 /**
  * Company A's owner aims every route at company B's rows. Each later stage adds its routes
@@ -25,6 +28,7 @@ describe('tenant isolation', () => {
   /** Another company's accepted quote and one of its steps. */
   let cAcceptedQuoteId: string;
   let cStepId: string;
+  let cPhotoId: string;
 
   beforeAll(async () => {
     ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
@@ -78,6 +82,13 @@ describe('tenant isolation', () => {
         .set(bearer(c.owner.accessToken))
         .expect(200)
     ).body.steps[0].id;
+    cPhotoId = (
+      await request(server)
+        .post(`/v1/progress/steps/${cStepId}/photos`)
+        .set(bearer(c.owner.accessToken))
+        .attach('file', PNG, 'p.png')
+        .expect(201)
+    ).body.id;
   });
   afterAll(async () => {
     await app.close();
@@ -193,6 +204,26 @@ describe('tenant isolation', () => {
           .patch(`/v1/progress/steps/${cStepId}`)
           .set(asA())
           .send({ memo: 'x' }),
+    ],
+    [
+      'POST /progress/steps/:id/photos',
+      () =>
+        request(server)
+          .post(`/v1/progress/steps/${cStepId}/photos`)
+          .set(asA())
+          .attach('file', PNG, 'p.png'),
+    ],
+    [
+      'GET /progress/photos/:id/original',
+      () =>
+        request(server)
+          .get(`/v1/progress/photos/${cPhotoId}/original`)
+          .set(asA()),
+    ],
+    [
+      'DELETE /progress/photos/:id',
+      () =>
+        request(server).delete(`/v1/progress/photos/${cPhotoId}`).set(asA()),
     ],
     [
       'DELETE /progress/steps/:id',
