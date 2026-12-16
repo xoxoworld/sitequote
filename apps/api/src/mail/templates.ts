@@ -21,11 +21,12 @@ function render(
   subject: string,
   lines: string[],
   linkUrl: string,
+  linkLabel = '견적서 보기',
 ): RenderedEmail {
   const text = [...lines, '', linkUrl].join('\n');
   const html = [
     ...lines.map((l) => `<p>${escape(l)}</p>`),
-    `<p><a href="${escape(linkUrl)}">견적서 보기</a><br>${escape(linkUrl)}</p>`,
+    `<p><a href="${escape(linkUrl)}">${escape(linkLabel)}</a><br>${escape(linkUrl)}</p>`,
   ].join('\n');
   return { subject, text, html };
 }
@@ -54,5 +55,22 @@ export function expiryReminderEmail(q: QuoteEmailInput): RenderedEmail {
       `기간이 지나면 이 링크로는 승인할 수 없습니다. 아래 링크에서 확인해 주세요.`,
     ],
     q.linkUrl,
+  );
+}
+
+/** Once, the first time every step of an accepted job is done. */
+export function progressCompleteEmail(
+  q: QuoteEmailInput & { closesOn: string },
+): RenderedEmail {
+  return render(
+    `[${q.companyName}] ${q.quoteNumber} 공사가 완료되었습니다`,
+    [
+      `${q.customerName}님, 안녕하세요. ${q.companyName}입니다.`,
+      `견적서 ${q.quoteNumber}의 모든 공정이 완료되었습니다. 함께해 주셔서 감사합니다.`,
+      `아래 링크에서 공정별 진행 기록과 사진을 ${q.closesOn}까지 보실 수 있습니다.`,
+      '공정이 다시 진행되면 닫히는 날짜가 늦춰집니다.',
+    ],
+    q.linkUrl,
+    '진행 상황 보기',
   );
 }

@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseUUIDPipe,
   Post,
   Req,
   StreamableFile,
@@ -45,6 +46,26 @@ export class PublicLinksController {
     return new StreamableFile(file.body, {
       type: 'application/pdf',
       disposition: attachment(file),
+      length: file.body.length,
+    });
+  }
+
+  /**
+   * A ready step photo of this quote, `size` view or thumb (WebP). A page of thumbnails asks for
+   * many at once, so this route has its own, larger limit.
+   */
+  @Get('photos/:photoId/:size')
+  @Throttle({ default: { limit: 300, ttl: minutes(1) } })
+  @ApiProduces('image/webp')
+  async photo(
+    @Param('token') token: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+    @Param('size') size: string,
+  ): Promise<StreamableFile> {
+    const file = await this.links.photo(token, photoId, size);
+    return new StreamableFile(file.body, {
+      type: file.contentType,
+      disposition: 'inline',
       length: file.body.length,
     });
   }

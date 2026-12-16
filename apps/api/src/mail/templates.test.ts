@@ -1,4 +1,8 @@
-import { expiryReminderEmail, linkEmail } from './templates.js';
+import {
+  expiryReminderEmail,
+  linkEmail,
+  progressCompleteEmail,
+} from './templates.js';
 
 const base = {
   companyName: '자연건축',
@@ -31,5 +35,22 @@ describe('email templates', () => {
     );
     expect(m.text).toContain('2027-01-31');
     expect(m.html).toContain(base.linkUrl);
+  });
+});
+
+describe('progress complete email', () => {
+  it('names the job, the link, the closing date and that it can move', () => {
+    const m = progressCompleteEmail({ ...base, closesOn: '2027-04-10' });
+    expect(m.subject).toBe('[자연건축] Q-2027-0012 공사가 완료되었습니다');
+    for (const part of [
+      '홍길동',
+      '2027-04-10',
+      '공정이 다시 진행되면 닫히는 날짜가 늦춰집니다.',
+      base.linkUrl,
+    ]) {
+      expect(m.text).toContain(part);
+      expect(m.html).toContain(part);
+    }
+    expect(m.html).toContain('진행 상황 보기');
   });
 });

@@ -58,8 +58,11 @@ export class ExpiryScheduler implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const expired = await this.expiry.expireDue(now);
     const reminded = await this.expiry.remindDue(now);
-    if (expired + reminded > 0) {
-      this.logger.log(`expired ${expired}, reminders ${reminded}`);
+    const closed = await this.expiry.closeDue(now);
+    if (expired + reminded + closed > 0) {
+      this.logger.log(
+        `expired ${expired}, reminders ${reminded}, links closed ${closed}`,
+      );
     }
   }
 }

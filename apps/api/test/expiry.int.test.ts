@@ -215,4 +215,35 @@ describe('expiry', () => {
       [v.versionId, other.id].sort(),
     );
   });
+
+  it('closeDue closes versions completed 90+ days ago in every company and leaves the others', async () => {
+    const DAY = 86_400_000;
+    const at = (days: number) => new Date(NOW.getTime() - days * DAY);
+    const old1 = await seedVersion(prisma, 'a');
+    const old2 = await seedVersion(prisma, 'b');
+    const recent = await seedVersion(prisma, 'c');
+    const open = await seedVersion(prisma, 'd');
+    const closedBefore = await seedVersion(prisma, 'e');
+    const set = (v: SeededVersion, data: object) =>
+      prisma.quoteVersion.update({ where: { id: v.versionId }, data });
+    await set(old1, { progressCompletedAt: at(90) });
+    await set(old2, { progressCompletedAt: at(200) });
+    await set(recent, { progressCompletedAt: at(89) });
+    await set(closedBefore, {
+      progressCompletedAt: at(300),
+      progressClosedAt: at(100),
+    });
+    expect(await expiry.closeDue(NOW)).toBe(2);
+    const closedAt = async (v: SeededVersion) =>
+      (
+        await prisma.quoteVersion.findUniqueOrThrow({
+          where: { id: v.versionId },
+        })
+      ).progressClosedAt;
+    expect(await closedAt(old1)).toEqual(NOW);
+    expect(await closedAt(old2)).toEqual(NOW);
+    expect(await closedAt(recent)).toBeNull();
+    expect(await closedAt(open)).toBeNull();
+    expect(await closedAt(closedBefore)).toEqual(at(100));
+  });
 });

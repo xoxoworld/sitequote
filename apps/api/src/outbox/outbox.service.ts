@@ -10,7 +10,7 @@ export type OutboxInput = {
   versionId: string;
   /** With versionId and kind, names the side effect: a repeat is ignored. */
   dedupeKey: string;
-  payload: Record<string, string>;
+  payload: Record<string, string | string[]>;
 };
 
 /** Writes side effects in the caller's transaction, so they commit or vanish with it. */

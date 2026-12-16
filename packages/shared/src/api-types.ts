@@ -143,6 +143,8 @@ export type PublicQuoteView<D = string> = {
   /** When the customer accepted, asked for changes or declined. */
   decidedAt: D | null;
   pdf: PdfState;
+  /** The construction progress once accepted; null before. */
+  progress: PublicProgressView<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -169,3 +171,67 @@ export type NotificationView<D = string> = {
 };
 
 export type UnreadCount = { unread: number };
+
+/** A construction step's state (stage 6). Done is always 100 %, pending always 0 %. */
+export type StepStatus = "pending" | "in_progress" | "done";
+
+/** A step photo: the original is stored at once, the sizes are rendered by the queue. */
+export type PhotoState = "processing" | "ready" | "failed";
+
+export type StepPhotoView<D = string> = {
+  id: string;
+  state: PhotoState;
+  createdAt: D;
+};
+
+/** A step as staff see it (with the memo). */
+export type StepView<D = string> = {
+  id: string;
+  name: string;
+  /** YYYY-MM-DD */
+  startDate: string | null;
+  /** YYYY-MM-DD */
+  endDate: string | null;
+  status: StepStatus;
+  percent: number;
+  /** Staff only; never in a customer response. */
+  memo: string | null;
+  /** Oldest first. */
+  photos: StepPhotoView<D>[];
+  updatedAt: D;
+};
+
+/** The accepted version's progress as staff see it. */
+export type ProgressView<D = string> = {
+  versionNo: number;
+  /** Rounded mean of the steps' percents. */
+  overall: number;
+  /** Set while every step is done. */
+  completedAt: D | null;
+  /** When the customer link will close: completedAt + 90 days. */
+  closesAt: D | null;
+  /** When the customer link closed; it never reopens. */
+  closedAt: D | null;
+  steps: StepView<D>[];
+};
+
+/** A step as the customer sees it: no memo, only the photos that are ready. */
+export type PublicStepView = {
+  id: string;
+  name: string;
+  /** YYYY-MM-DD */
+  startDate: string | null;
+  /** YYYY-MM-DD */
+  endDate: string | null;
+  status: StepStatus;
+  percent: number;
+  photos: { id: string }[];
+};
+
+/** The accepted version's progress on the customer link. */
+export type PublicProgressView<D = string> = {
+  overall: number;
+  completedAt: D | null;
+  closesAt: D | null;
+  steps: PublicStepView[];
+};
