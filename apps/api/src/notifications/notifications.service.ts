@@ -108,7 +108,7 @@ export class NotificationsService {
           recipientId: e.authorId,
           kind: 'expiring_soon',
           versionId: e.versionId,
-          dedupeKey: 'expiring_soon',
+          dedupeKey: `expiring_soon:${e.versionId}`,
         },
       ],
       skipDuplicates: true,

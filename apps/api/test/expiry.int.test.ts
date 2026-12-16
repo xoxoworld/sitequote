@@ -172,4 +172,47 @@ describe('expiry', () => {
       actorId: null,
     });
   });
+
+  it('the staff reminder reaches the same author again for another version', async () => {
+    const v = await seedVersion(prisma, 'a', {
+      status: 'sent',
+      validUntil: '2027-01-13',
+    });
+    const request = await prisma.quoteRequest.create({
+      data: {
+        tenantId: v.tenantId,
+        customerName: '김철수',
+        customerPhone: '01098765432',
+        region: '서울',
+        category: '리모델링',
+        description: '주방',
+      },
+    });
+    const quote = await prisma.quote.create({
+      data: {
+        tenantId: v.tenantId,
+        requestId: request.id,
+        number: 'Q-2027-0002',
+        createdById: v.userId,
+      },
+    });
+    const other = await prisma.quoteVersion.create({
+      data: {
+        tenantId: v.tenantId,
+        quoteId: quote.id,
+        versionNo: 1,
+        authorId: v.userId,
+        status: 'sent',
+        validUntil: new Date('2027-01-13T00:00:00Z'),
+      },
+    });
+    await expiry.remindDue(NOW);
+    await expiry.remindDue(NOW);
+    const rows = await prisma.notification.findMany({
+      where: { recipientId: v.userId, kind: 'expiring_soon' },
+    });
+    expect(rows.map((r) => r.versionId).sort()).toEqual(
+      [v.versionId, other.id].sort(),
+    );
+  });
 });
