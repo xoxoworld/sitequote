@@ -7,6 +7,26 @@ async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole("button", { name: "로그인" }).click();
 }
 
+/**
+ * Waits until the notification bell is joined and its first unread recount is back. That
+ * recount runs with the session of the moment, so revoking before it lands would send the page
+ * to /login on its own, before the step under test.
+ */
+async function bellSettled(page: Page, recount: Promise<unknown>) {
+  await expect(page.locator("[data-connected]")).toBeVisible();
+  await recount;
+}
+
+/** The bell's recount: a Server Action posted from the page at `path` (not the login form). */
+function nextRecount(page: Page, path: string) {
+  return page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      !!r.request().headers()["next-action"] &&
+      new URL(r.url()).pathname === path,
+  );
+}
+
 /** An unsigned token whose exp is an hour ago: only its exp is read before refreshing. */
 function expiredToken(): string {
   const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -61,6 +81,7 @@ test("a revoked session goes to /login once, from a page or a button, and sign-i
     { name: "sq_refresh", value: tokens.refreshToken, domain: "localhost", path: "/" },
   ]);
   const quoteId = await quoteInReview(`폐기${Date.now()}`);
+  let recount = nextRecount(page, `/quotes/${quoteId}`);
   await page.goto(`/quotes/${quoteId}`);
   await expect(page.getByRole("button", { name: "승인", exact: true })).toBeVisible();
 
@@ -71,13 +92,17 @@ test("a revoked session goes to /login once, from a page or a button, and sign-i
   };
 
   // A button press with a revoked session.
-  await revokeCurrent();  await page.getByRole("button", { name: "승인", exact: true }).click();
+  await bellSettled(page, recount);
+  await revokeCurrent();
+  await page.getByRole("button", { name: "승인", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/login\\?next=%2Fquotes%2F${quoteId}`));
+  recount = nextRecount(page, `/quotes/${quoteId}`);
   await signIn(page, manager);
   await expect(page).toHaveURL(new RegExp(`/quotes/${quoteId}$`));
   await expect(page.getByRole("button", { name: "승인", exact: true })).toBeVisible();
 
   // A page load with a revoked session: one redirect, no loop.
+  await bellSettled(page, recount);
   await revokeCurrent();
   const response = await page.goto("/quotes");
   await expect(page).toHaveURL(/\/login\?next=%2Fquotes$/);
