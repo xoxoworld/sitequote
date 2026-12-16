@@ -7,7 +7,9 @@ describe("apiUrl", () => {
   });
 
   it("returns API_URL without a trailing slash", () => {
-    expect(apiUrl({ API_URL: "http://localhost:4000/" })).toBe("http://localhost:4000");
+    expect(apiUrl({ API_URL: "http://localhost:4000/" })).toBe(
+      "http://localhost:4000",
+    );
   });
 });
 

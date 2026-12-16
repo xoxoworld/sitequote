@@ -5,7 +5,9 @@ const SECRET = "s".repeat(32);
 
 describe("clientIpFrom", () => {
   it("takes the address the nearest hop added (the last one)", () => {
-    expect(clientIpFrom(new Headers({ "x-forwarded-for": "1.1.1.1, 203.0.113.9" }))).toBe("203.0.113.9");
+    expect(
+      clientIpFrom(new Headers({ "x-forwarded-for": "1.1.1.1, 203.0.113.9" })),
+    ).toBe("203.0.113.9");
   });
 
   it("a single address", () => {
@@ -20,7 +22,9 @@ describe("clientIpFrom", () => {
 
 describe("forwardingHeaders", () => {
   it("sends the secret and the address when WEB_PROXY_SECRET is set", () => {
-    expect(forwardingHeaders("203.0.113.9", { WEB_PROXY_SECRET: SECRET })).toEqual({
+    expect(
+      forwardingHeaders("203.0.113.9", { WEB_PROXY_SECRET: SECRET }),
+    ).toEqual({
       "x-sitequote-proxy": SECRET,
       "x-sitequote-client-ip": "203.0.113.9",
     });

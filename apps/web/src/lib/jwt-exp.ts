@@ -3,7 +3,11 @@ export function decodeExp(token: string): number | null {
   const payload = token.split(".")[1];
   if (!payload) return null;
   try {
-    const exp = (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { exp?: unknown }).exp;
+    const exp = (
+      JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+        exp?: unknown;
+      }
+    ).exp;
     return typeof exp === "number" ? exp : null;
   } catch {
     return null;

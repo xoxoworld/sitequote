@@ -52,8 +52,21 @@ async function QuoteTable({ searchParams }: Pick<PageProps<"/quotes">, "searchPa
                 <Link href={`/quotes/${q.id}`}>{q.number}</Link>
               </td>
               <td>{q.customerName}</td>
-              <td>{q.liveVersion ? <StatusBadge status={q.liveVersion.status} /> : <span className="muted">없음</span>}</td>
-              <td className="num">{q.liveVersion ? formatWon(q.liveVersion.total) : "—"}</td>
+              <td>
+                {q.liveVersion ? (
+                  <StatusBadge status={q.liveVersion.status} />
+                ) : q.progress ? (
+                  <span className={styles.progress}>
+                    <StatusBadge status="accepted" />{" "}
+                    <span className="tabular">{q.progress.completed ? "완료" : `진행 ${q.progress.overall}%`}</span>
+                  </span>
+                ) : (
+                  <span className="muted">없음</span>
+                )}
+              </td>
+              <td className="num">
+                {q.liveVersion ? formatWon(q.liveVersion.total) : q.progress ? formatWon(q.progress.total) : "—"}
+              </td>
               <td className="tabular">{formatDate(q.createdAt)}</td>
             </tr>
           ))}

@@ -3,6 +3,7 @@ import type { PublicNotice, PublicQuoteView } from "@sitequote/shared";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CustomerDecision } from "@/components/CustomerDecision";
+import { CustomerProgress } from "@/components/CustomerProgress";
 import { ItemsTable } from "@/components/ItemsTable";
 import { formatIsoDate } from "@/lib/format";
 import { isLinkToken } from "@/lib/link-token";
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
 };
 
 const NOTICES: Record<PublicNotice, string> = {
-  newer_version: "새 버전의 견적서가 있습니다. 업체에서 보낸 새 링크를 확인해 주세요.",
+  newer_version:
+    "새 버전의 견적서가 있습니다. 업체에서 보낸 새 링크를 확인해 주세요.",
   expired: "유효기간이 지난 견적서입니다. 업체에 문의해 주세요.",
   declined: "거절하신 견적서입니다.",
 };
@@ -34,7 +36,10 @@ export default function CustomerQuotePage(props: PageProps<"/q/[token]">) {
 async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
   const { token } = await params;
   if (!isLinkToken(token)) notFound();
-  const result = await publicApi<PublicQuoteView>("GET", `/public/links/${token}`);
+  const result = await publicApi<PublicQuoteView>(
+    "GET",
+    `/public/links/${token}`,
+  );
   if (!result.ok) {
     if (result.status === 404) notFound();
     return (
@@ -57,7 +62,8 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
         <p className={styles.company}>{quote.companyName}</p>
         <h1>견적서</h1>
         <p className={styles.meta}>
-          <span className="tabular">{quote.quoteNumber}</span> · {quote.versionNo}판 · {quote.customerName} 님
+          <span className="tabular">{quote.quoteNumber}</span> ·{" "}
+          {quote.versionNo}판 · {quote.customerName} 님
         </p>
       </header>
 
@@ -74,7 +80,9 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
               견적서 PDF 내려받기
             </a>
           ) : (
-            <p className="muted">PDF를 만들고 있습니다. 잠시 후 새로 고침해 주세요.</p>
+            <p className="muted">
+              PDF를 만들고 있습니다. 잠시 후 새로 고침해 주세요.
+            </p>
           )}
         </div>
       )}
@@ -84,6 +92,10 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
         </p>
       )}
 
+      {!quote.notice && quote.progress && (
+        <CustomerProgress token={token} progress={quote.progress} />
+      )}
+
       <div className={styles.sheet}>
         <ItemsTable version={quote} />
       </div>
@@ -91,7 +103,8 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
       {canDecide && <CustomerDecision token={token} />}
 
       <p className={styles.footnote}>
-        이 링크는 견적서를 받은 분을 위한 주소입니다. 다른 사람에게 전달하지 마세요.
+        이 링크는 견적서를 받은 분을 위한 주소입니다. 다른 사람에게 전달하지
+        마세요.
       </p>
     </>
   );

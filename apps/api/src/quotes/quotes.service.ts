@@ -1,3 +1,4 @@
+import { overallPercent } from '../progress/step-rules.js';
 import {
   BadRequestException,
   ConflictException,
@@ -142,15 +143,22 @@ export class QuotesService {
         createdAt: true,
         request: { select: { customerName: true } },
         versions: {
-          where: { status: { in: LIVE_STATUSES } },
-          select: { versionNo: true, status: true, total: true },
+          where: { status: { in: [...LIVE_STATUSES, 'accepted'] } },
+          select: {
+            versionNo: true,
+            status: true,
+            total: true,
+            progressCompletedAt: true,
+            steps: { select: { percent: true } },
+          },
         },
       },
     });
     const page = toPage(rows, limit);
     return {
       items: page.items.map((q) => {
-        const live = q.versions[0];
+        const live = q.versions.find((v) => v.status !== 'accepted');
+        const accepted = q.versions.find((v) => v.status === 'accepted');
         return {
           id: q.id,
           number: q.number,
@@ -160,6 +168,14 @@ export class QuotesService {
                 versionNo: live.versionNo,
                 status: live.status,
                 total: won(live.total),
+              }
+            : null,
+          progress: accepted
+            ? {
+                versionNo: accepted.versionNo,
+                total: won(accepted.total),
+                overall: overallPercent(accepted.steps.map((s) => s.percent)),
+                completed: accepted.progressCompletedAt !== null,
               }
             : null,
           createdAt: q.createdAt,
