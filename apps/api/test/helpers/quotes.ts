@@ -70,7 +70,7 @@ export const saveContent = (
 /** Owner, manager and estimator; the estimator's version 1 is approved by the manager. */
 export async function readyToSend(
   server: App,
-  opts: { customerEmail?: string } = {},
+  opts: { customerEmail?: string; items?: object[] } = {},
 ) {
   const { owner, member: manager } = await companyWithMember(server, 'manager');
   const estimator = await addMember(
@@ -79,10 +79,14 @@ export async function readyToSend(
     'estimator',
     `est.${owner.email}`,
   );
-  const quoteId = await createQuote(server, estimator.accessToken, opts);
+  const quoteId = await createQuote(
+    server,
+    estimator.accessToken,
+    opts.customerEmail ? { customerEmail: opts.customerEmail } : {},
+  );
   await saveContent(server, estimator.accessToken, quoteId, 1, {
     validUntil: inDays(14),
-    items: ITEMS,
+    items: opts.items ?? ITEMS,
   }).expect(200);
   await request(server)
     .post(`/v1/quotes/${quoteId}/versions/1/submit`)
@@ -93,4 +97,30 @@ export async function readyToSend(
     .set(bearer(manager.accessToken))
     .expect(201);
   return { owner, manager, estimator, quoteId };
+}
+
+/** The manager sends version 1; returns the customer link token too. */
+export async function sentQuote(
+  server: App,
+  opts: { customerEmail?: string; items?: object[] } = {},
+) {
+  const company = await readyToSend(server, opts);
+  const res = await request(server)
+    .post(`/v1/quotes/${company.quoteId}/versions/1/send`)
+    .set(bearer(company.manager.accessToken))
+    .expect(201);
+  const token = /\/q\/([A-Za-z0-9_-]{43})$/.exec(res.body.linkUrl)![1]!;
+  return { ...company, token };
+}
+
+/** A sent quote the customer has accepted: the contract, with its steps. */
+export async function acceptedQuote(
+  server: App,
+  opts: { customerEmail?: string; items?: object[] } = {},
+) {
+  const company = await sentQuote(server, opts);
+  await request(server)
+    .post(`/v1/public/links/${company.token}/accept`)
+    .expect(200);
+  return company;
 }

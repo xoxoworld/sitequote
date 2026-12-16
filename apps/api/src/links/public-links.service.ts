@@ -12,6 +12,7 @@ import {
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StepsService } from '../progress/steps.service.js';
 import type { CustomerAction } from '../quotes/quote-state.js';
 import { isoDate, itemView, won } from '../quotes/quote-views.js';
 import { QuotesService } from '../quotes/quotes.service.js';
@@ -39,6 +40,7 @@ export class PublicLinksService {
     private readonly outbox: OutboxService,
     private readonly documents: DocumentsService,
     private readonly bus: NotificationBus,
+    private readonly steps: StepsService,
   ) {}
 
   /**
@@ -98,6 +100,11 @@ export class PublicLinksService {
         );
         if (action === 'accept') {
           await this.snapshot(tx, link);
+          await this.steps.createForAcceptance(
+            tx,
+            link.tenantId,
+            link.versionId,
+          );
           // The PDF is rendered by the queue (spec §4.6), written with the acceptance.
           await this.outbox.add(tx, {
             tenantId: link.tenantId,

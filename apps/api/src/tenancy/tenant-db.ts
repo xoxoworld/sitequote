@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
-import type { Role } from '../generated/prisma/enums.js';
+import type { QuoteStatus, Role } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- query args differ per operation; checked at runtime here */
@@ -97,6 +97,8 @@ const SCOPED_MODELS = [
   'outboxMessage',
   'quoteSnapshot',
   'notification',
+  'progressStep',
+  'stepPhoto',
 ] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 
@@ -158,6 +160,23 @@ export class TenantDb {
       SELECT id, role FROM users
       WHERE tenant_id = ${tenantId}::uuid AND id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
       ORDER BY id FOR UPDATE`;
+  }
+
+  /**
+   * Locks one version row for the rest of the transaction and returns its status, or null when
+   * this company has no such version. Step writes queue here, so "is every step done?" is
+   * answered by one writer at a time.
+   */
+  async lockVersion(
+    tx: TenantTx,
+    versionId: string,
+  ): Promise<{ status: QuoteStatus } | null> {
+    const { raw, tenantId } = this.scopeOf(tx, 'lockVersion');
+    const [row] = await raw.$queryRaw<{ status: QuoteStatus }[]>`
+      SELECT status FROM quote_versions
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${versionId}::uuid
+      FOR UPDATE`;
+    return row ?? null;
   }
 
   /**

@@ -28,6 +28,8 @@ model Tenant {
   outboxMessages      OutboxMessage[]
   notifications       Notification[]
   quoteSnapshots      QuoteSnapshot[]
+  progressSteps       ProgressStep[]
+  stepPhotos          StepPhoto[]
 
   @@map("tenants")
 }
@@ -60,6 +62,8 @@ model User {
   customerLinks    CustomerLink[]
   notifications    Notification[]    @relation("NotificationRecipient")
   notificationsBy  Notification[]    @relation("NotificationActor")
+  stepsUpdated     ProgressStep[]
+  stepPhotos       StepPhoto[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -204,19 +208,25 @@ model Quote {
 }
 
 model QuoteVersion {
-  id         String      @id @default(uuid()) @db.Uuid
-  tenantId   String      @map("tenant_id") @db.Uuid
-  quoteId    String      @map("quote_id") @db.Uuid
-  versionNo  Int         @map("version_no")
-  status     QuoteStatus @default(draft)
-  authorId   String      @map("author_id") @db.Uuid
-  validUntil DateTime    @map("valid_until") @db.Date
+  id                       String      @id @default(uuid()) @db.Uuid
+  tenantId                 String      @map("tenant_id") @db.Uuid
+  quoteId                  String      @map("quote_id") @db.Uuid
+  versionNo                Int         @map("version_no")
+  status                   QuoteStatus @default(draft)
+  authorId                 String      @map("author_id") @db.Uuid
+  validUntil               DateTime    @map("valid_until") @db.Date
   /// Integer won, computed by the server.
-  subtotal   BigInt      @default(0)
-  vat        BigInt      @default(0)
-  total      BigInt      @default(0)
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  subtotal                 BigInt      @default(0)
+  vat                      BigInt      @default(0)
+  total                    BigInt      @default(0)
+  /// Set while every step is done (and there is at least one); cleared when one is not.
+  progressCompletedAt      DateTime?   @map("progress_completed_at") @db.Timestamptz
+  /// The first time every step was done; never cleared (the completion email goes once).
+  progressFirstCompletedAt DateTime?   @map("progress_first_completed_at") @db.Timestamptz
+  /// The customer link closed 90 days after completion; never cleared.
+  progressClosedAt         DateTime?   @map("progress_closed_at") @db.Timestamptz
+  createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
   tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   quote         Quote             @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
@@ -227,6 +237,7 @@ model QuoteVersion {
   links         CustomerLink[]
   outbox        OutboxMessage[]
   snapshot      QuoteSnapshot?
+  steps         ProgressStep[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, quoteId, versionNo])
@@ -344,6 +355,9 @@ enum OutboxKind {
   quote_link_email
   expiry_reminder
   quote_pdf
+  step_photo
+  step_photo_delete
+  progress_complete_email
 
   @@map("outbox_kind")
 }
@@ -391,4 +405,70 @@ model QuoteSnapshot {
   @@unique([tenantId, id])
   @@unique([tenantId, versionId])
   @@map("quote_snapshots")
+}
+
+enum StepStatus {
+  pending
+  in_progress
+  done
+
+  @@map("step_status")
+}
+
+/// One construction step of an accepted version (spec stage 6). Created on acceptance, one per trade name.
+model ProgressStep {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  versionId   String     @map("version_id") @db.Uuid
+  position    Int
+  name        String
+  startDate   DateTime?  @map("start_date") @db.Date
+  endDate     DateTime?  @map("end_date") @db.Date
+  status      StepStatus @default(pending)
+  /// 0–100; 100 when done, 0 when pending.
+  percent     Int        @default(0)
+  /// Staff only: never in a customer response.
+  memo        String?
+  updatedById String?    @map("updated_by_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version   QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  updatedBy User?        @relation(fields: [tenantId, updatedById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  photos    StepPhoto[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, versionId, position])
+  @@map("progress_steps")
+}
+
+enum PhotoState {
+  processing
+  ready
+  failed
+
+  @@map("photo_state")
+}
+
+/// A site photo of a step. The original is stored on upload; the queue renders the WebP sizes.
+model StepPhoto {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  stepId      String     @map("step_id") @db.Uuid
+  state       PhotoState @default(processing)
+  contentType String     @map("content_type")
+  originalKey String     @map("original_key")
+  viewKey     String?    @map("view_key")
+  thumbKey    String?    @map("thumb_key")
+  createdById String     @map("created_by_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  step      ProgressStep @relation(fields: [tenantId, stepId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy User         @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, stepId, createdAt])
+  @@map("step_photos")
 }
