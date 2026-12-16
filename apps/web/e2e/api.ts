@@ -7,16 +7,30 @@ export const USERS_FILE = join(__dirname, ".auth-users.json");
 export const stateFile = (role: "manager" | "estimator") =>
   join(__dirname, ".auth", `${role}.json`);
 
-export type Users = { owner: string; manager: string; estimator: string; estimatorToken: string; managerToken: string };
+export type Users = {
+  owner: string;
+  manager: string;
+  estimator: string;
+  estimatorToken: string;
+  managerToken: string;
+};
 
 export function users(): Users {
   return JSON.parse(readFileSync(USERS_FILE, "utf8")) as Users;
 }
 
-export async function call<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+export async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<T> {
   const res = await fetch(API + path, {
     method,
-    headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
+    headers: {
+      "content-type": "application/json",
+      ...(token && { authorization: `Bearer ${token}` }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
@@ -30,35 +44,115 @@ export function monthAhead(): string {
 }
 
 /** Through the API as the estimator: a request and its quote, version 1 filled and (optionally) submitted. */
-export async function quoteInReview(customerName: string, submit = true): Promise<string> {
+export async function quoteInReview(
+  customerName: string,
+  submit = true,
+): Promise<string> {
   const token = users().estimatorToken;
   const request = await call<{ id: string }>(
     "POST",
     "/quote-requests",
-    { customerName, customerPhone: "01055556666", region: "서울 성동구", category: "욕실", description: "욕실 방수 공사" },
+    {
+      customerName,
+      customerPhone: "01055556666",
+      region: "서울 성동구",
+      category: "욕실",
+      description: "욕실 방수 공사",
+    },
     token,
   );
-  const quote = await call<{ id: string }>("POST", `/quote-requests/${request.id}/quote`, undefined, token);
+  const quote = await call<{ id: string }>(
+    "POST",
+    `/quote-requests/${request.id}/quote`,
+    undefined,
+    token,
+  );
   await call(
     "PUT",
     `/quotes/${quote.id}/versions/1/content`,
-    { validUntil: monthAhead(), items: [{ name: "방수", unit: "m²", quantity: "8", unitPrice: 55000 }] },
+    {
+      validUntil: monthAhead(),
+      items: [{ name: "방수", unit: "m²", quantity: "8", unitPrice: 55000 }],
+    },
     token,
   );
-  if (submit) await call("POST", `/quotes/${quote.id}/versions/1/submit`, undefined, token);
+  if (submit)
+    await call(
+      "POST",
+      `/quotes/${quote.id}/versions/1/submit`,
+      undefined,
+      token,
+    );
   return quote.id;
 }
 
 /** Through the API: an estimator's quote approved by the manager (발송대기). */
 export async function readyToSend(customerName: string): Promise<string> {
   const quoteId = await quoteInReview(customerName);
-  await call("POST", `/quotes/${quoteId}/versions/1/approve`, undefined, users().managerToken);
+  await call(
+    "POST",
+    `/quotes/${quoteId}/versions/1/approve`,
+    undefined,
+    users().managerToken,
+  );
   return quoteId;
 }
 
 /** Through the API: sent to the customer; returns the quote id and the customer link (path only). */
-export async function sentQuote(customerName: string): Promise<{ quoteId: string; link: string }> {
+export async function sentQuote(
+  customerName: string,
+): Promise<{ quoteId: string; link: string }> {
   const quoteId = await readyToSend(customerName);
-  const { linkUrl } = await call<{ linkUrl: string }>("POST", `/quotes/${quoteId}/versions/1/send`, {}, users().managerToken);
+  const { linkUrl } = await call<{ linkUrl: string }>(
+    "POST",
+    `/quotes/${quoteId}/versions/1/send`,
+    {},
+    users().managerToken,
+  );
   return { quoteId, link: new URL(linkUrl).pathname };
+}
+
+type Item = { name: string; unit: string; quantity: string; unitPrice: number };
+
+/**
+ * Through the API: sent and accepted by the customer — the contract, with one step per trade.
+ * The items default to two trades, so the quote has the steps 철거 and 방수.
+ */
+export async function acceptedQuote(
+  customerName: string,
+  items: Item[] = [
+    { name: "철거", unit: "식", quantity: "1", unitPrice: 300000 },
+    { name: "방수", unit: "m²", quantity: "8", unitPrice: 55000 },
+  ],
+): Promise<{ quoteId: string; link: string; token: string }> {
+  const quoteId = await quoteInReview(customerName, false);
+  const { estimatorToken, managerToken } = users();
+  await call(
+    "PUT",
+    `/quotes/${quoteId}/versions/1/content`,
+    { validUntil: monthAhead(), items },
+    estimatorToken,
+  );
+  await call(
+    "POST",
+    `/quotes/${quoteId}/versions/1/submit`,
+    undefined,
+    estimatorToken,
+  );
+  await call(
+    "POST",
+    `/quotes/${quoteId}/versions/1/approve`,
+    undefined,
+    managerToken,
+  );
+  const { linkUrl } = await call<{ linkUrl: string }>(
+    "POST",
+    `/quotes/${quoteId}/versions/1/send`,
+    {},
+    managerToken,
+  );
+  const link = new URL(linkUrl).pathname;
+  const token = link.split("/").at(-1)!;
+  await call("POST", `/public/links/${token}/accept`);
+  return { quoteId, link, token };
 }

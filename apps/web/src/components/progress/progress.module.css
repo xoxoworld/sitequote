@@ -213,3 +213,7 @@
   align-items: end;
   gap: 0.5rem;
 }
+
+.step > button {
+  justify-self: start;
+}

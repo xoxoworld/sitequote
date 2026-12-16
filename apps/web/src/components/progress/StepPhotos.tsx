@@ -2,10 +2,18 @@
 
 import type { StepPhotoView } from "@sitequote/shared";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { deletePhoto } from "@/app/(staff)/quotes/[id]/progress-actions";
 import { uploadMessage } from "@/lib/photo-upload";
 import styles from "./progress.module.css";
+
+/** False in the server render and until hydration: a file picked before then would be lost. */
+const useHydrated = () =>
+  useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
 const photoUrl = (id: string, size: "view" | "thumb") =>
   `/files/progress/photos/${id}/${size}`;
@@ -22,6 +30,7 @@ export function StepPhotos(props: {
   const [uploading, setUploading] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const hydrated = useHydrated();
 
   async function upload(files: FileList) {
     setUploading(true);
@@ -129,7 +138,7 @@ export function StepPhotos(props: {
             type="file"
             accept="image/jpeg,image/png,image/webp"
             multiple
-            disabled={uploading}
+            disabled={uploading || !hydrated}
             onChange={(e) => e.target.files?.length && upload(e.target.files)}
           />
         </label>
