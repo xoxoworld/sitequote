@@ -165,6 +165,7 @@ ready_to_send ──send──▶ sent ──accept─────────�
 - **회사 격리:** 접속할 때 입장권의 사용자 · 회사를 DB로 다시 확인하고, 연결은 그 사람의 채널에만 들어갑니다. 웹 주소가 아닌 곳에서 온 연결은 거부합니다. 15분마다 연결을 닫아 다시 확인하므로, 회사에서 빠진 사람은 늦어도 그 안에 끊깁니다. 소켓에는 "이 견적서에 새 소식이 있다"만 실리고, 내용은 화면이 API로 다시 읽습니다.
 - **Redis를 거치는 전송:** 알림을 만든 곳(요청 처리, 만료 처리 작업)은 Redis 채널에 알리고, 소켓을 가진 쪽이 받아 보냅니다. 작업 처리를 다른 프로세스로 떼어 내도 그대로 동작합니다. Redis가 꺼져 있어도 상태 변경과 알림 목록은 동작하고, 입장권만 503을 돌려줍니다.
 - **무료 서버가 잠든 동안:** 실시간 전송은 멈추고, 깨어난 뒤 목록에서 보입니다. 브라우저는 다시 붙을 때 새 입장권을 받습니다.
+- **잊힌 탭:** 탭이 5분 넘게 가려져 있으면 소켓을 닫고, 다시 보이면 이어서 개수를 맞춥니다. 열린 소켓이 무료 서버를 잠들지 못하게 하기 때문입니다.
 - **환경 변수(웹):** `API_PUBLIC_URL` — 브라우저가 소켓으로 붙을 API 주소. 없으면 `API_URL`을 씁니다.
 
 ## 공정 관리 (6단계 a, API)
@@ -178,7 +179,7 @@ ready_to_send ──send──▶ sent ──accept─────────�
 | `PUT /v1/quotes/:id/progress/order` | 대표 · 팀장 | 순서 변경. 그사이 공정이 바뀌었으면 409 |
 | `PATCH /v1/progress/steps/:stepId` | 직원 | 일정(`YYYY-MM-DD`, 시작 ≤ 끝) · 상태 · 진행률 · 메모. 이름 변경은 대표 · 팀장만 |
 | `DELETE /v1/progress/steps/:stepId` | 대표 · 팀장 | 공정 삭제(사진도 함께) |
-| `POST /v1/progress/steps/:stepId/photos` | 직원 | 사진 올리기(`file`, JPEG · PNG · WebP, API 한도 10MB, 공정당 30장) |
+| `POST /v1/progress/steps/:stepId/photos` | 직원 | 사진 올리기(`file`, JPEG · PNG · WebP, API 한도 10MB · 2,500만 화소, 공정당 30장) |
 | `GET /v1/progress/photos/:photoId/:size` · `DELETE /v1/progress/photos/:photoId` | 직원 | 사진(`original` · `view` · `thumb`) · 삭제 |
 | `GET /v1/public/links/:token/photos/:photoId/:size` | 고객 | 사진(`view` · `thumb`). 분당 300회 |
 

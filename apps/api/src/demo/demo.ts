@@ -1,5 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
-import { DEMO_REFUSED } from '@sitequote/shared';
+import { DEMO_EMAILS, DEMO_REFUSED } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
 import type { Role } from '../generated/prisma/enums.js';
 
@@ -25,3 +25,8 @@ export function isDemo(tenantId: string): boolean {
 export function refuseInDemo(actor: Principal): void {
   if (isDemo(actor.tenantId)) throw new ForbiddenException(DEMO_REFUSED);
 }
+
+const PUBLIC_EMAILS = new Set(Object.values(DEMO_EMAILS));
+
+/** A demo account's email: everyone knows the password, so guessing it is nothing to slow down. */
+export const isDemoEmail = (email: string) => PUBLIC_EMAILS.has(email);

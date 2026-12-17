@@ -74,5 +74,7 @@ export async function forwardPhotoUpload(
     await res.body?.cancel();
     return refuse(res.status);
   }
-  return Response.json(await res.json(), { status: res.status });
+  // A sleeping server's host answers 200 with its own HTML page.
+  const photo: unknown = await res.json().catch(() => null);
+  return photo ? Response.json(photo, { status: res.status }) : refuse(503);
 }

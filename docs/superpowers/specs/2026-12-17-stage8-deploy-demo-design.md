@@ -63,7 +63,7 @@ GitHub Actions: CI(그대로). 데모 초기화는 Render의 API가 스스로 �
 - 웹은 Vercel 기본 `*.vercel.app` 주소, API는 `*.onrender.com`. 쿠키는 웹 주소에만 있다(지금 구조 그대로).
 - 환경 값: API는 `.env.example`의 값 전부(운영 값: `NODE_ENV=production`, `SIGNUP_ENABLED=false`, `TRUST_PROXY_HOPS`는 Render 앞단 실측으로 확정, `MAIL_DRIVER=log`, `WORKER_ENABLED=true`, 데모 켜기 값(새로 추가, 기본 꺼짐), S3 값은 R2), 웹은 `API_URL` · `API_PUBLIC_URL` · `WEB_PROXY_SECRET`. 비밀값은 Render · Vercel의 비밀 설정에만 둔다.
 - Render 헬스 체크는 `/v1/health/live`(DB를 건드리지 않는 쪽).
-- 512MB 메모리: sharp 동시 처리 1, 캐시 끔, 이미 있는 이미지 픽셀 상한 유지.
+- 512MB 메모리: sharp 동시 처리 1, 캐시 끔, 이미지 픽셀 상한은 1억에서 2,500만으로 낮춤(한 장을 푸는 데 300MB까지 쓸 수 있어 512MB를 넘길 수 있음). 넘는 사진은 올릴 때 413.
 
 ## 서버가 잠든 동안 (깨우는 중 안내)
 

@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 
-// The production server has 512 MB: one image at a time, nothing kept between them.
+// The production server has 512 MB: one thread per image, nothing kept between images.
 sharp.concurrency(1);
 sharp.cache(false);
 
@@ -9,8 +9,12 @@ export type PhotoType = 'image/jpeg' | 'image/png' | 'image/webp';
 /** Long edges of the rendered sizes. */
 export const VIEW_PX = 1600;
 export const THUMB_PX = 400;
-/** Largest image decoded (100 MP): a small file that unpacks to a huge one is refused. */
-export const MAX_INPUT_PIXELS = 100_000_000;
+/**
+ * Largest image decoded (25 MP): a small file that unpacks to a huge one is refused. Some JPEGs
+ * are held in memory whole while decoding, about 3 bytes a pixel, and the server has 512 MB.
+ * The web app sends at most 2560×2560.
+ */
+export const MAX_INPUT_PIXELS = 25_000_000;
 
 /** The photo's type from its first bytes; the name and Content-Type are not trusted. */
 export function sniffImage(bytes: Buffer): PhotoType | null {
@@ -38,6 +42,18 @@ export function sniffImage(bytes: Buffer): PhotoType | null {
     return 'image/webp';
   }
   return null;
+}
+
+/** Whether the header names more pixels than we decode. False when it cannot be read. */
+export async function isTooManyPixels(bytes: Buffer): Promise<boolean> {
+  try {
+    const { width, height } = await sharp(bytes, {
+      limitInputPixels: false,
+    }).metadata();
+    return width * height > MAX_INPUT_PIXELS;
+  } catch {
+    return false;
+  }
 }
 
 /**

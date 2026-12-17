@@ -10,6 +10,7 @@ import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
 import { ROOT_ENV_FILE } from './config/env-file.js';
 import { parseEnv, type Env } from './config/env.js';
+import { isDemoEmail } from './demo/demo.js';
 import { DemoModule } from './demo/demo.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
@@ -57,13 +58,16 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
           throttlers: [
             // Per client IP, on every route.
             { name: 'default', ttl: minutes(1), limit: 100 },
-            // Per account and client IP, wherever the request body names an email.
+            // Per account and client IP, wherever the request body names an email. Not for the
+            // demo accounts: one office may press the same button many times.
             {
               name: 'account',
               ttl: minutes(15),
               limit: 5,
-              skipIf: (context) =>
-                !accountEmail(context.switchToHttp().getRequest()),
+              skipIf: (context) => {
+                const email = accountEmail(context.switchToHttp().getRequest());
+                return !email || isDemoEmail(email);
+              },
               getTracker: (req) =>
                 `${accountEmail(req)}|${clientIp(req, secret)}`,
             },

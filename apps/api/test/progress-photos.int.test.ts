@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import type { OutboxWorker } from '../src/outbox/outbox.worker.js';
@@ -122,6 +123,22 @@ describe('step photos', () => {
       })),
     });
     await upload(stepId, token, fixture('photo.png'), 'p.png').expect(409);
+  });
+
+  it('refuses a small file that unpacks to more than 25 megapixels (413), and stores nothing', async () => {
+    const q = await acceptedQuote(server);
+    const stepId = await firstStep(q);
+    const bomb = await sharp({
+      create: { width: 5001, height: 5000, channels: 3, background: '#888' },
+    })
+      .jpeg()
+      .toBuffer();
+    expect(bomb.length).toBeLessThan(1024 * 1024);
+    await upload(stepId, q.estimator.accessToken, bomb, 'big.jpg').expect(413);
+    expect(await prisma.stepPhoto.count()).toBe(0);
+    expect(
+      await prisma.outboxMessage.count({ where: { kind: 'step_photo' } }),
+    ).toBe(0);
   });
 
   it('a slow storage put (over the 5 s transaction limit) still uploads, and does not hold up step edits', async () => {

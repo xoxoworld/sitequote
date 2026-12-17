@@ -136,6 +136,20 @@ describe("forwardPhotoUpload", () => {
     }
   });
 
+  it("the host's HTML loading page with status 200 is 503, not a stored photo", async () => {
+    const res = await forwardPhotoUpload(
+      upload(),
+      deps(
+        async () =>
+          new Response("<html></html>", {
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ message: uploadMessage(503) });
+  });
+
   it("an unreachable API is 503 with the Korean text", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => {
       throw new TypeError("fetch failed");

@@ -1,7 +1,7 @@
 "use client";
 
 import type { Role } from "@sitequote/shared";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { signInAsDemo } from "./actions";
 import styles from "./login.module.css";
 
@@ -12,8 +12,19 @@ const ENTRIES: [Role, string][] = [
 ];
 
 /** The shared demo accounts, and the two customer pages a visitor can open without signing in. */
-export function DemoEntry({ next, waking }: { next: string; waking: boolean }) {
+export function DemoEntry({
+  next,
+  waking,
+  onAsleep,
+}: {
+  next: string;
+  waking: boolean;
+  onAsleep: () => void;
+}) {
   const [error, action, pending] = useActionState(signInAsDemo, null);
+  useEffect(() => {
+    if (error?.asleep) onAsleep();
+  }, [error, onAsleep]);
   return (
     <section className={styles.demo} aria-labelledby="demo-title">
       <h2 id="demo-title">데모로 둘러보기(매일 새벽 4시 초기화)</h2>
@@ -34,7 +45,7 @@ export function DemoEntry({ next, waking }: { next: string; waking: boolean }) {
       </form>
       {error && (
         <p role="alert" className={styles.error}>
-          {error}
+          {error.message}
         </p>
       )}
       <h3>고객 화면 예시</h3>

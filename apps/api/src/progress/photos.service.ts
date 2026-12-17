@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import type { StepPhotoView } from '@sitequote/shared';
@@ -11,7 +12,7 @@ import { DemoLimitsService } from '../demo/demo-limits.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { sniffImage } from './image.js';
+import { isTooManyPixels, sniffImage } from './image.js';
 
 /** Photos one step may hold. */
 export const MAX_PHOTOS_PER_STEP = 30;
@@ -72,6 +73,9 @@ export class PhotosService {
       throw new UnsupportedMediaTypeException(
         'A photo must be a JPEG, PNG or WebP image',
       );
+    }
+    if (await isTooManyPixels(bytes)) {
+      throw new PayloadTooLargeException('A photo may have 25 megapixels');
     }
     await this.demoLimits.assertBelow(actor, 'photo');
     const photoId = crypto.randomUUID();

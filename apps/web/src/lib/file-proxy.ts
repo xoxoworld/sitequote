@@ -4,6 +4,12 @@ import { apiUrl } from "./server-env";
 
 export type FileKind = "pdf" | "image";
 
+const UNREACHABLE = "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+const TYPE: Record<FileKind, RegExp> = {
+  pdf: /^application\/pdf\b/,
+  image: /^image\//,
+};
+
 const REFUSED: Record<FileKind, Record<number, string>> = {
   pdf: {
     401: "로그인이 필요합니다.",
@@ -36,7 +42,7 @@ export async function proxyFile(
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
-    return text(503, "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    return text(503, UNREACHABLE);
   }
   if (!res.ok || !res.body) {
     await res.body?.cancel();
@@ -45,11 +51,16 @@ export async function proxyFile(
       REFUSED[kind][res.status] ?? "파일을 내려받지 못했습니다.",
     );
   }
+  // A sleeping server's host answers 200 with its own HTML page.
+  const type = res.headers.get("content-type") ?? "";
+  if (!TYPE[kind].test(type)) {
+    await res.body.cancel();
+    return text(503, UNREACHABLE);
+  }
   if (kind === "image") {
     return new Response(res.body, {
       headers: {
-        "content-type":
-          res.headers.get("content-type") ?? "application/octet-stream",
+        "content-type": type,
         "content-disposition": "inline",
         "x-content-type-options": "nosniff",
         "cache-control": "private, no-store",
