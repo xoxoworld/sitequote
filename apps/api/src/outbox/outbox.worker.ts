@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
+import { isDemo } from '../demo/demo.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import type { OutboxMessage } from '../generated/prisma/client.js';
 import { deriveLinkToken } from '../links/link-token.js';
@@ -89,6 +90,9 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
         for (const key of (row.payload as { keys: string[] }).keys) {
           await this.storage.delete(key);
         }
+      } else if (isDemo(row.tenantId)) {
+        // Visitors type any address into the shared demo: nothing leaves, the log names the row.
+        this.logger.log(`demo: ${row.kind} ${row.id} not sent`);
       } else {
         const mail = await this.compose(row);
         if (mail) await this.mailer.send(mail);

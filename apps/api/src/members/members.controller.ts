@@ -9,6 +9,7 @@ import {
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { refuseInDemo } from '../demo/demo.js';
 import { ChangeRoleDto } from './members.dto.js';
 import { MembersService } from './members.service.js';
 
@@ -30,6 +31,7 @@ export class MembersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: ChangeRoleDto,
   ) {
+    refuseInDemo(actor);
     return this.members.changeRole(actor, id, body.role);
   }
 }
