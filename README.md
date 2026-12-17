@@ -19,6 +19,8 @@ npm run dev:web       # http://localhost:3000
 
 > 웹 화면은 `apps/web/.env.local`에 `API_URL=http://localhost:4000`을 넣고 `npm run dev:web`으로 띄웁니다(서버에서만 읽는 값, 예시는 `apps/web/.env.example`).
 
+**데모 켜기:** 루트 `.env`와 `apps/web/.env.local` 양쪽에 `DEMO_ENABLED=true`를 넣고 다시 시작하면, 로그인 화면에 역할별 시작 버튼과 고객 화면 예시가 생깁니다. 데모 회사(자연건축)는 API가 시작할 때 만들고 매일 04:00(한국 시간)에 처음 상태로 되돌립니다. 직원 초대 · 역할 변경은 막혀 있고, 데모에서 생긴 메일은 보내지 않고 로그로만 남습니다.
+
 ## 인증 · 회사 · 역할 (2단계)
 
 모든 경로는 `/v1` 아래에 있고, 표시한 공개 경로 말고는 로그인이 필요합니다.
@@ -176,7 +178,7 @@ ready_to_send ──send──▶ sent ──accept─────────�
 | `PUT /v1/quotes/:id/progress/order` | 대표 · 팀장 | 순서 변경. 그사이 공정이 바뀌었으면 409 |
 | `PATCH /v1/progress/steps/:stepId` | 직원 | 일정(`YYYY-MM-DD`, 시작 ≤ 끝) · 상태 · 진행률 · 메모. 이름 변경은 대표 · 팀장만 |
 | `DELETE /v1/progress/steps/:stepId` | 대표 · 팀장 | 공정 삭제(사진도 함께) |
-| `POST /v1/progress/steps/:stepId/photos` | 직원 | 사진 올리기(`file`, JPEG · PNG · WebP, 10MB까지, 공정당 30장) |
+| `POST /v1/progress/steps/:stepId/photos` | 직원 | 사진 올리기(`file`, JPEG · PNG · WebP, API 한도 10MB, 공정당 30장) |
 | `GET /v1/progress/photos/:photoId/:size` · `DELETE /v1/progress/photos/:photoId` | 직원 | 사진(`original` · `view` · `thumb`) · 삭제 |
 | `GET /v1/public/links/:token/photos/:photoId/:size` | 고객 | 사진(`view` · `thumb`). 분당 300회 |
 
@@ -197,6 +199,6 @@ ready_to_send ──send──▶ sent ──accept─────────�
 </p>
 
 - **누가 무엇을:** 일정 · 상태 · 진행률 · 메모 · 사진은 직원 누구나, 공정 추가 · 이름 변경 · 순서 변경 · 삭제는 대표 · 팀장만 합니다(버튼도 그 사람에게만 보이고, API도 같은 규칙으로 막습니다). 진행률은 진행 중일 때만 입력할 수 있고, 완료된 공정을 다시 진행 중으로 돌리면 폼의 진행률이 함께 저장됩니다.
-- **사진 올리기:** Server Action은 요청 본문이 1MB로 제한되어, 브라우저가 `POST /files/progress/steps/:stepId/photos`(웹 서버의 경로)로 보내고 웹 서버가 그 본문을 그대로 흘려 API에 넘깁니다. 다른 사이트에서 온 요청(403)과 10MB를 넘는 본문(413)은 API에 닿기 전에 막습니다. `proxy.ts`가 요청 본문을 기본 10MB까지만 받아 두기 때문에 `experimental.proxyClientMaxBodySize`를 `11mb`로 올렸습니다. 거절 사유(형식 · 크기 · 30장)는 한국어로 보입니다.
+- **사진 올리기:** Server Action은 요청 본문이 1MB로 제한되어, 브라우저가 `POST /files/progress/steps/:stepId/photos`(웹 서버의 경로)로 보내고 웹 서버가 그 본문을 그대로 흘려 API에 넘깁니다. 보내기 전에 브라우저가 사진을 똑바로 돌려 긴 변 2560px 이하 JPEG로 줄입니다(Vercel은 4.5MB가 넘는 본문을 받지 않습니다). 이때 위치 정보도 빠집니다. 줄여도 4MB가 넘으면 보내지 않고 알려 줍니다. 다른 사이트에서 온 요청(403)과 한도를 넘는 본문(413)은 API에 닿기 전에 막습니다. 거절 사유(형식 · 크기 · 30장)는 한국어로 보입니다.
 - **사진 보기:** 직원은 `/files/progress/photos/:photoId/:size`, 고객은 `/q/:token/photos/:photoId/(view|thumb)`로 봅니다. 둘 다 PDF처럼 웹 서버가 API에서 받아 흘려 주므로 저장소는 공개되지 않습니다. 썸네일이 만들어지는 동안은 "처리 중", 읽을 수 없는 사진은 "처리 실패"로 보이고, 처리 중인 사진이 있으면 화면이 2초마다(최대 15번) 새로 고쳐집니다.
 - **고객 화면:** 승인 안내 아래 "공사 진행"에 전체 진행률과 공정별 상태 · 일정 · 진행률 · 사진(누르면 큰 사진)이 보입니다. 메모는 보이지 않습니다. 모두 끝나면 "이 화면은 ○○까지 볼 수 있습니다"를 알리고, 닫힌 링크는 회수된 링크와 같은 안내("공사가 끝나고 열람 기간이 지났거나…")를 보여 줍니다.
