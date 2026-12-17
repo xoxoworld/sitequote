@@ -91,7 +91,8 @@ describe('storage with a bucket that does not exist yet', () => {
       forcePathStyle: true,
       credentials: { accessKeyId: 'dev', secretAccessKey: 'dev' },
     });
-    await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: 'k' }));
+    for (const Key of ['k', 'l', 'm'])
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key }));
     await s3.send(new DeleteBucketCommand({ Bucket: bucket }));
   });
 
@@ -101,8 +102,62 @@ describe('storage with a bucket that does not exist yet', () => {
       STORAGE_PREFIX: '',
     }));
     const storage = await storageOf(app);
+    // Several at once, as the demo reset does: only one of them can create it.
+    await Promise.all(
+      ['k', 'l', 'm'].map((k) => storage.put(k, Buffer.from(k), 'text/plain')),
+    );
+    expect(await storage.get('k')).toEqual(Buffer.from('k'));
+    expect(await storage.get('m')).toEqual(Buffer.from('m'));
+  });
+});
+
+describe('storage with keys for objects only (a Cloudflare R2 object token)', () => {
+  const requests: string[] = [];
+  let status = 200;
+  // Refuses everything about the bucket itself, as R2 does for such a token.
+  const r2 = createServer((req, res) => {
+    requests.push(`${req.method} ${req.url!.split('?')[0]}`);
+    req.resume();
+    if (!/^\/sitequote\/[^?]/.test(req.url!)) res.writeHead(403).end();
+    else if (status === 200) res.writeHead(200).end();
+    else
+      res
+        .writeHead(status, { 'content-type': 'application/xml' })
+        .end(
+          '<Error><Code>SignatureDoesNotMatch</Code><Message>Check your secret key</Message></Error>',
+        );
+  });
+  let app: INestApplication;
+  let restoreEnv: () => void;
+  let storage: StorageService;
+
+  beforeAll(async () => {
+    await new Promise<void>((r) => r2.listen(0, '127.0.0.1', r));
+    const { port } = r2.address() as AddressInfo;
+    ({ app, restoreEnv } = await createTestApp({
+      S3_ENDPOINT: `http://127.0.0.1:${port}`,
+      S3_BUCKET: 'sitequote',
+      STORAGE_PREFIX: '',
+    }));
+    storage = await storageOf(app);
+  });
+  afterAll(async () => {
+    await app.close();
+    restoreEnv();
+    r2.closeAllConnections();
+    await new Promise((r) => r2.close(r));
+  });
+
+  it('a put asks nothing about the bucket', async () => {
     await storage.put('k', Buffer.from('x'), 'text/plain');
-    expect(await storage.get('k')).toEqual(Buffer.from('x'));
+    expect(requests).toEqual(['PUT /sitequote/k']);
+  });
+
+  it('a refused put says why', async () => {
+    status = 403;
+    await expect(
+      storage.put('k', Buffer.from('x'), 'text/plain'),
+    ).rejects.toThrow('Check your secret key');
   });
 });
 

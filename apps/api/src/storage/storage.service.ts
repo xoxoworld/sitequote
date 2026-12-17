@@ -24,15 +24,14 @@ function isNotFound(err: unknown): boolean {
 
 /**
  * Files in S3-compatible storage: SeaweedFS locally and in CI, Cloudflare R2 in production.
- * Nothing here talks to S3 at boot: the bucket is checked on the first put, so the API starts
- * (sign-in, quotes) while storage is down, and jobs that need it fail and retry.
+ * Nothing here talks to S3 at boot, so the API starts (sign-in, quotes) while storage is down,
+ * and jobs that need it fail and retry.
  */
 @Injectable()
 export class StorageService implements OnModuleDestroy {
   private readonly s3: S3Client;
   private readonly bucket: string;
   private readonly prefix: string;
-  private bucketReady: Promise<void> | null = null;
 
   constructor(config: ConfigService<Env, true>) {
     this.bucket = config.get('S3_BUCKET', { infer: true });
@@ -70,16 +69,30 @@ export class StorageService implements OnModuleDestroy {
     return this.prefix + parts.join('/');
   }
 
+  /**
+   * Stores the object. A refused put looks whether the bucket is missing (a new development
+   * setup, CI) and creates it. Never checked first: production keys may touch objects only, and
+   * R2 refuses them anything about the bucket itself.
+   */
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
-    await this.ensureBucket();
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: body,
-        ContentType: contentType,
-      }),
-    );
+    const send = () =>
+      this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+          Body: body,
+          ContentType: contentType,
+        }),
+      );
+    try {
+      await send();
+    } catch (err) {
+      // SeaweedFS answers 403 for a missing bucket, S3 and R2 404.
+      const { $metadata } = err as { $metadata?: { httpStatusCode?: number } };
+      const refused = isNotFound(err) || $metadata?.httpStatusCode === 403;
+      if (!refused || !(await this.makeBucket())) throw err;
+      await send();
+    }
   }
 
   /** Removes the object; one that is already gone is fine. */
@@ -131,19 +144,20 @@ export class StorageService implements OnModuleDestroy {
     }
   }
 
-  /** Creates the bucket if missing, once per process; a failure is retried on the next call. */
-  private ensureBucket(): Promise<void> {
-    this.bucketReady ??= (async () => {
-      try {
-        await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
-      } catch (err) {
-        if (!isNotFound(err)) throw err;
-        await this.s3.send(new CreateBucketCommand({ Bucket: this.bucket }));
-      }
-    })().catch((err: unknown) => {
-      this.bucketReady = null;
-      throw err;
-    });
-    return this.bucketReady;
+  /** True when the bucket is there now; false when these keys may not even ask. */
+  private async makeBucket(): Promise<boolean> {
+    try {
+      await this.s3.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true; // Another put created it a moment ago.
+    } catch (err) {
+      if (!isNotFound(err)) return false;
+    }
+    try {
+      await this.s3.send(new CreateBucketCommand({ Bucket: this.bucket }));
+    } catch (err) {
+      if ((err as { name?: string }).name !== 'BucketAlreadyOwnedByYou')
+        throw err;
+    }
+    return true;
   }
 }
