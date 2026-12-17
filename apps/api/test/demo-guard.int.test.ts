@@ -10,14 +10,8 @@ import { createTestApp } from './helpers/app.js';
 import { bearer } from './helpers/auth.js';
 import { companyWithMember } from './helpers/company.js';
 import { resetDb } from './helpers/db.js';
-import { demoTokens, seedDemoCompany } from './helpers/demo.js';
-import {
-  createQuote,
-  inDays,
-  ITEMS,
-  saveContent,
-  sentQuote,
-} from './helpers/quotes.js';
+import { demoTokens, seedDemoCompany, sentDemoQuote } from './helpers/demo.js';
+import { sentQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
 
 describe('demo accounts', () => {
@@ -119,22 +113,7 @@ describe('demo accounts', () => {
   it('a demo link email is marked done and never sent', async () => {
     await seedDemoCompany(app);
     const t = await demoTokens(server);
-    const quoteId = await createQuote(server, t.estimator, {
-      customerEmail: 'customer@example.com',
-    });
-    await saveContent(server, t.estimator, quoteId, 1, {
-      validUntil: inDays(14),
-      items: ITEMS,
-    }).expect(200);
-    for (const [action, token] of [
-      ['submit', t.estimator],
-      ['approve', t.manager],
-      ['send', t.manager],
-    ] as const)
-      await request(server)
-        .post(`/v1/quotes/${quoteId}/versions/1/${action}`)
-        .set(bearer(token))
-        .expect(201);
+    await sentDemoQuote(server, t, { customerEmail: 'customer@example.com' });
 
     const row = await runLinkEmail();
     expect(row.processedAt).not.toBeNull();

@@ -2,6 +2,7 @@ import type { Page, QuoteRequestView } from '@sitequote/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
+import { DemoLimitsService } from '../demo/demo-limits.service.js';
 import { TenantDb } from '../tenancy/tenant-db.js';
 import type { CreateQuoteRequestDto } from './quote-requests.dto.js';
 
@@ -29,12 +30,16 @@ const withQuoteId = <T extends { quote: { id: string } | null }>({
 
 @Injectable()
 export class QuoteRequestsService {
-  constructor(private readonly tenantDb: TenantDb) {}
+  constructor(
+    private readonly tenantDb: TenantDb,
+    private readonly demoLimits: DemoLimitsService,
+  ) {}
 
   async create(
     actor: Principal,
     dto: CreateQuoteRequestDto,
   ): Promise<QuoteRequestView<Date>> {
+    await this.demoLimits.assertBelow(actor, 'request');
     const row = await this.tenantDb.for(actor.tenantId).quoteRequest.create({
       data: {
         tenantId: actor.tenantId,

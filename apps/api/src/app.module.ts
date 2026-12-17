@@ -10,6 +10,7 @@ import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
 import { ROOT_ENV_FILE } from './config/env-file.js';
 import { parseEnv, type Env } from './config/env.js';
+import { DemoModule } from './demo/demo.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MembersModule } from './members/members.module.js';
 import { MeModule } from './me/me.module.js';
@@ -75,6 +76,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     RedisModule,
     StorageModule,
     TenancyModule,
+    DemoModule,
     HealthModule,
     AuditModule,
     AuthModule,

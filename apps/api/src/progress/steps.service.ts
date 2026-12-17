@@ -11,6 +11,8 @@ import type {
   StepView,
 } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
+import { AuditService } from '../audit/audit.service.js';
+import { DemoLimitsService } from '../demo/demo-limits.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { isoDate } from '../quotes/quote-views.js';
@@ -46,6 +48,8 @@ export class StepsService {
     private readonly tenantDb: TenantDb,
     private readonly outbox: OutboxService,
     private readonly storage: StorageService,
+    private readonly audit: AuditService,
+    private readonly demoLimits: DemoLimitsService,
   ) {}
 
   /** The version's starting steps, written in the acceptance's transaction. */
@@ -99,6 +103,7 @@ export class StepsService {
     quoteId: string,
     name: string,
   ): Promise<StepView<Date>> {
+    await this.demoLimits.assertBelow(actor, 'step');
     return this.write(actor.tenantId, async (tx) => {
       const versionId = await this.lockAccepted(tx, quoteId);
       const last = await tx.progressStep.findFirst({
@@ -115,6 +120,9 @@ export class StepsService {
           updatedById: actor.id,
         },
         include: WITH_PHOTOS,
+      });
+      await this.audit.record(tx, actor, 'progress.step_added', step.id, {
+        quoteId,
       });
       await this.syncCompletion(tx, actor.tenantId, versionId);
       return stepView(step);
