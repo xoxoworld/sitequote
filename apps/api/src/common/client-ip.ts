@@ -15,6 +15,14 @@ function sameSecret(sent: string, secret: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Whether the web app sent this request: it knows the shared secret (WEB_PROXY_SECRET). */
+export function fromWebApp(req: Req, secret: string | undefined): boolean {
+  const sent = (req.headers as Record<string, unknown> | undefined)?.[
+    PROXY_SECRET_HEADER
+  ];
+  return !!secret && typeof sent === 'string' && sameSecret(sent, secret);
+}
+
 /**
  * The address rate limits count against. Staff requests reach the API from the web server, so
  * that server forwards the browser's address; it is believed only with the shared secret
@@ -22,12 +30,8 @@ function sameSecret(sent: string, secret: string): boolean {
  */
 export function clientIp(req: Req, secret: string | undefined): string {
   const fallback = normalizeIp(typeof req.ip === 'string' ? req.ip : '');
-  if (!secret) return fallback;
-  const headers = (req.headers ?? {}) as Record<string, unknown>;
-  const sent = headers[PROXY_SECRET_HEADER];
-  const forwarded = headers[CLIENT_IP_HEADER];
-  if (typeof sent !== 'string' || typeof forwarded !== 'string')
-    return fallback;
-  if (!sameSecret(sent, secret) || isIP(forwarded) === 0) return fallback;
+  if (!fromWebApp(req, secret)) return fallback;
+  const forwarded: unknown = req.headers[CLIENT_IP_HEADER];
+  if (typeof forwarded !== 'string' || isIP(forwarded) === 0) return fallback;
   return normalizeIp(forwarded);
 }

@@ -46,7 +46,8 @@ type Held = { result: Promise<TokenPair | null>; settledAt: number | null };
  * session. Requests from one browser can arrive together (two tabs, a double click, a link
  * clicked before the last one answered), so callers presenting the same refresh token share one
  * call, and its new pair is handed to latecomers for holdMs after it arrives. Failures are not
- * held. Per process: with more than one web instance, this needs a shared store.
+ * held. Per process: web servers that do not share this one are covered by the API, which
+ * does the same for callers holding WEB_PROXY_SECRET (apps/api/src/auth/shared-refresh.ts).
  */
 export function createRefresher(
   run: (
