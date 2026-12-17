@@ -5,6 +5,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -90,6 +91,30 @@ export class StorageService implements OnModuleDestroy {
     } catch (err) {
       if (!isNotFound(err)) throw err;
     }
+  }
+
+  /** Every object whose key starts with the prefix (S3 answers 1000 at a time). */
+  async list(prefix: string): Promise<{ key: string; lastModified: Date }[]> {
+    const found: { key: string; lastModified: Date }[] = [];
+    let token: string | undefined;
+    try {
+      do {
+        const page = await this.s3.send(
+          new ListObjectsV2Command({
+            Bucket: this.bucket,
+            Prefix: prefix,
+            ContinuationToken: token,
+          }),
+        );
+        for (const o of page.Contents ?? [])
+          found.push({ key: o.Key!, lastModified: o.LastModified! });
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+    } catch (err) {
+      if (isNotFound(err)) return [];
+      throw err;
+    }
+    return found;
   }
 
   /** The object's bytes, or null when there is no such object. */
