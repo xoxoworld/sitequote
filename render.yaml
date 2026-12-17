@@ -29,7 +29,7 @@ services:
       - { key: DEMO_ENABLED, value: "true" }
       - { key: WORKER_ENABLED, value: "true" }
       - { key: MAIL_DRIVER, value: log }
-      - { key: TRUST_PROXY_HOPS, value: "1" } # confirm by measuring after the first deploy
+      - { key: TRUST_PROXY_HOPS, value: "3" } # measured: Cloudflare and two Render proxies
       - { key: S3_REGION, value: auto }
       - { key: JWT_SECRET, generateValue: true }
       - { key: LINK_SECRET, generateValue: true }

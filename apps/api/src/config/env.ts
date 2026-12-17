@@ -28,7 +28,7 @@ const envSchema = z
       .enum(['true', 'false'], { error: 'must be true or false' })
       .default('false')
       .transform((v) => v === 'true'),
-    // Proxies in front of the API (Render: 1). Rate limits key on the client IP they forward;
+    // Proxies in front of the API (Render: 3). Rate limits key on the client IP they forward;
     // 0 ignores X-Forwarded-For, so clients cannot spoof it.
     TRUST_PROXY_HOPS: z.coerce
       .number({ error: 'must be a whole number' })
