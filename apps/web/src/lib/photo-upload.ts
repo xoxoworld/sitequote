@@ -55,6 +55,7 @@ export async function forwardPhotoUpload(
       body: request.body,
       duplex: "half",
       cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
     } as RequestInit & { duplex: "half" });
   } catch {
     return refuse(503);

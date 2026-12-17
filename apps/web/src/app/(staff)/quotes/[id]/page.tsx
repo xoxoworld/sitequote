@@ -9,6 +9,7 @@ import { ReviewActions } from "@/components/ReviewActions";
 import { UnsavedChangesProvider } from "@/components/UnsavedChanges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusTrack } from "@/components/StatusTrack";
+import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
 import { formatPhone } from "@/lib/format";
 import { getMe } from "@/lib/me";
@@ -18,7 +19,7 @@ const LIVE: QuoteStatus[] = ["draft", "in_review", "ready_to_send", "sent"];
 
 export default function QuotePage(props: PageProps<"/quotes/[id]">) {
   return (
-    <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+    <Suspense fallback={<LoadingNotice />}>
       <Quote {...props} />
     </Suspense>
   );

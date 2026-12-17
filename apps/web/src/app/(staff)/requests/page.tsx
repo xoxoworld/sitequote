@@ -1,6 +1,7 @@
 import type { Page, QuoteRequestView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
 import { formatDate, formatPhone } from "@/lib/format";
 import styles from "../list.module.css";
@@ -14,7 +15,7 @@ export default function RequestsPage({ searchParams }: PageProps<"/requests">) {
           견적 요청 등록
         </Link>
       </div>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<LoadingNotice />}>
         <RequestTable searchParams={searchParams} />
       </Suspense>
     </>

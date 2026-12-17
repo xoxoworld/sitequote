@@ -33,6 +33,7 @@ export async function proxyFile(
     res = await fetch(`${apiUrl()}${API_PREFIX}${path}`, {
       headers,
       cache: "no-store",
+      signal: AbortSignal.timeout(30_000),
     });
   } catch {
     return text(503, "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
