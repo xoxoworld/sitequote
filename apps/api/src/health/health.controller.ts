@@ -11,6 +11,7 @@ import {
   PrismaHealthIndicator,
   type HealthCheckResult,
 } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RedisHealthIndicator } from './redis.health.js';
 
@@ -41,7 +42,11 @@ export class HealthController {
     private readonly redisIndicator: RedisHealthIndicator,
   ) {}
 
-  /** The process is up. Never touches dependencies. */
+  /**
+   * The process is up. Never touches dependencies. Not rate limited: the web app asks it for
+   * every visitor waiting for a sleeping server, all from the web server's address.
+   */
+  @SkipThrottle({ default: true, account: true })
   @Get('live')
   async live(): Promise<PublicHealth> {
     return toPublic(await this.health.check([]));

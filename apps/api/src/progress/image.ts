@@ -1,5 +1,9 @@
 import sharp from 'sharp';
 
+// The production server has 512 MB: one image at a time, nothing kept between them.
+sharp.concurrency(1);
+sharp.cache(false);
+
 export type PhotoType = 'image/jpeg' | 'image/png' | 'image/webp';
 
 /** Long edges of the rendered sizes. */
