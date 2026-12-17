@@ -80,7 +80,7 @@ draft ──submit──▶ in_review ──approve──▶ ready_to_send ─�
 
 - **실행:** `apps/web/.env.local`에 `API_URL=http://localhost:4000`을 넣고 `npm run dev:api`와 `npm run dev:web`을 띄운 뒤 http://localhost:3000 에서 로그인합니다.
 - **화면:** 견적 요청 목록 · 등록 · 상세, 견적서 목록, 견적서(판 탭, 진행 상태선, 항목 편집 또는 읽기 전용 표, 승인 요청 · 승인 · 반려 · 새 버전 만들기, 이력). 버튼은 API가 그 사람에게 허용한 동작(`allowedActions`)만 보입니다.
-- **로그인 방식:** 토큰은 브라우저 JavaScript가 읽을 수 없는 httpOnly 쿠키(`sq_access` 15분, `sq_refresh` 14일)에만 둡니다. 액세스 토큰이 1분 안에 만료되면 Next.js 프록시가 요청을 처리하기 전에 갱신합니다.
+- **로그인 방식:** 토큰은 브라우저 JavaScript가 읽을 수 없는 httpOnly 쿠키(`sq_access` 15분, `sq_refresh` 14일)에만 둡니다. 액세스 토큰이 1분 안에 만료되면 Next.js 프록시가 요청을 처리하기 전에 갱신합니다. 탭 여러 개가 동시에 갱신해도 한 번만 회전하고 30초 동안 같은 토큰 쌍을 나눠 받습니다. 웹 서버가 여러 대일 때는 API가 `WEB_PROXY_SECRET`을 확인하고 같은 일을 합니다.
 - **동시 처리:** 다른 사람이 먼저 승인한 판을 승인하면 "다른 사람이 먼저 처리했습니다"를 보여 주고 화면을 현재 상태로 새로 고칩니다.
 - **E2E 테스트:** `npm run test:e2e -w apps/web` (Playwright). 3000 · 4000 포트에 이미 떠 있는 서버를 쓰고, 없으면 빌드된 API와 웹을 직접 띄웁니다(먼저 `npm run build`). 실행할 때마다 API로 새 회사(대표 · 팀장 · 견적 담당)를 가입시키는데, 가입은 IP당 시간당 10번까지라 연달아 10번 넘게 돌리면 잠시 기다려야 합니다. 내려받은 Chromium이 막힌 PC에서는 `PW_CHANNEL=chrome`으로 설치된 Chrome을 씁니다.
 

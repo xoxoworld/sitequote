@@ -37,3 +37,16 @@ describe("demoEnabled", () => {
     expect(demoEnabled({})).toBe(false);
   });
 });
+
+describe("values pasted into a dashboard", () => {
+  it("lose the spaces around them", () => {
+    const env = {
+      API_URL: " http://api:4000/ ",
+      API_PUBLIC_URL: " https://api.example.com",
+      DEMO_ENABLED: "true ",
+    };
+    expect(apiUrl(env)).toBe("http://api:4000");
+    expect(apiPublicUrl(env)).toBe("https://api.example.com");
+    expect(demoEnabled(env)).toBe(true);
+  });
+});
