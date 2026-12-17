@@ -6,6 +6,7 @@ import { useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { deletePhoto } from "@/app/(staff)/quotes/[id]/progress-actions";
 import { GONE_MESSAGE } from "@/lib/action-messages";
 import { uploadMessage } from "@/lib/photo-upload";
+import { MAX_PHOTO_BYTES, shrinkPhoto } from "@/lib/shrink-photo";
 import { report } from "./ProgressNotice";
 import styles from "./progress.module.css";
 
@@ -20,7 +21,7 @@ const useHydrated = () =>
 const photoUrl = (id: string, size: "view" | "thumb") =>
   `/files/progress/photos/${id}/${size}`;
 
-/** A step's photos: upload (one file at a time, through the web route), view, delete. */
+/** A step's photos: upload (shrunk here and sent one at a time), view, delete. */
 export function StepPhotos(props: {
   stepId: string;
   stepName: string;
@@ -29,18 +30,26 @@ export function StepPhotos(props: {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [stage, setStage] = useState<"preparing" | "sending" | null>(null);
+  const uploading = stage !== null;
   const [confirming, setConfirming] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const hydrated = useHydrated();
 
   async function upload(files: FileList) {
-    setUploading(true);
+    setStage("preparing");
     setMessage(null);
     let error: string | null = null;
     for (const file of Array.from(files)) {
+      setStage("preparing");
+      const photo = await shrinkPhoto(file);
+      if (photo.size > MAX_PHOTO_BYTES) {
+        error = `${file.name}: ${uploadMessage(413)}`;
+        break;
+      }
+      setStage("sending");
       const body = new FormData();
-      body.append("file", file);
+      body.append("file", photo, file.name);
       try {
         const res = await fetch(
           `/files/progress/steps/${props.stepId}/photos`,
@@ -65,7 +74,7 @@ export function StepPhotos(props: {
         break;
       }
     }
-    setUploading(false);
+    setStage(null);
     report(error, setMessage);
     if (input.current) input.current.value = "";
     router.refresh();
@@ -136,7 +145,11 @@ export function StepPhotos(props: {
       )}
       <div className={styles.upload}>
         <label className={`button ${uploading ? styles.busy : ""}`}>
-          {uploading ? "올리는 중…" : "사진 올리기"}
+          {stage === "preparing"
+            ? "사진 준비 중…"
+            : stage === "sending"
+              ? "올리는 중…"
+              : "사진 올리기"}
           <input
             ref={input}
             className="sr-only"

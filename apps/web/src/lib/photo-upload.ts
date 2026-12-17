@@ -1,7 +1,8 @@
 import { demoMessage } from "./action-messages";
+import { MAX_PHOTO_BYTES } from "./shrink-photo";
 
-/** The API's 10 MB photo limit plus room for the multipart boundaries and part headers. */
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 + 64 * 1024;
+/** A shrunk photo's limit plus room for the multipart boundaries and part headers. */
+export const MAX_UPLOAD_BYTES = MAX_PHOTO_BYTES + 64 * 1024;
 
 const MESSAGES: Record<number, string> = {
   400: "사진 파일을 첨부해 주세요.",
@@ -9,7 +10,7 @@ const MESSAGES: Record<number, string> = {
   403: "이 작업을 할 수 없습니다.",
   404: "공정을 찾을 수 없습니다. 화면을 새로 고쳐 주세요.",
   409: "공정 하나에 사진은 30장까지 올릴 수 있습니다.",
-  413: "사진은 10MB까지 올릴 수 있습니다.",
+  413: "사진이 너무 큽니다.",
   415: "JPEG, PNG, WebP 사진만 올릴 수 있습니다.",
   429: "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
   503: "서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.",
@@ -27,7 +28,7 @@ const refuse = (status: number) =>
 
 /**
  * Passes a photo upload from the browser to the API as a stream (proxy.ts has already buffered it,
- * up to 11 MB). Refuses cross-site posts and anything over the limit before a byte is sent on.
+ * up to 5 MB). Refuses cross-site posts and anything over the limit before a byte is sent on.
  */
 export async function forwardPhotoUpload(
   request: Request,

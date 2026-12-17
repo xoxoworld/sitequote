@@ -4,9 +4,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
-    // proxy.ts buffers request bodies up to this size; photo uploads are up to 10 MB plus the
-    // multipart overhead, so the default 10 MB would cut the largest ones short.
-    proxyClientMaxBodySize: "11mb",
+    // proxy.ts buffers request bodies up to this size. Photos are shrunk in the browser to 4 MB
+    // at most, and Vercel takes no more than 4.5 MB.
+    proxyClientMaxBodySize: "5mb",
   },
   async headers() {
     return [
