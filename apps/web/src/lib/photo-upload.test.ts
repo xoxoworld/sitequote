@@ -122,6 +122,20 @@ describe("forwardPhotoUpload", () => {
     }
   });
 
+  it("a demo limit is passed on in Korean; any other 403 is not", async () => {
+    for (const [message, text] of [
+      ["Demo limit reached", "데모 한도에 도달했습니다. 내일 초기화됩니다."],
+      ["Forbidden resource", "이 작업을 할 수 없습니다."],
+    ]) {
+      const res = await forwardPhotoUpload(
+        upload(),
+        deps(async () => Response.json({ message }, { status: 403 })),
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: text });
+    }
+  });
+
   it("an unreachable API is 503 with the Korean text", async () => {
     const fetchImpl = vi.fn<typeof fetch>(async () => {
       throw new TypeError("fetch failed");

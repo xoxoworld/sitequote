@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apiPublicUrl, apiUrl } from "./server-env";
+import { apiPublicUrl, apiUrl, demoEnabled } from "./server-env";
 
 describe("apiUrl", () => {
   it("throws when API_URL is missing", () => {
@@ -27,5 +27,13 @@ describe("apiPublicUrl", () => {
     expect(apiPublicUrl({ API_URL: "http://localhost:4000/" })).toBe(
       "http://localhost:4000",
     );
+  });
+});
+
+describe("demoEnabled", () => {
+  it("is on only for true", () => {
+    expect(demoEnabled({ DEMO_ENABLED: "true" })).toBe(true);
+    expect(demoEnabled({ DEMO_ENABLED: "false" })).toBe(false);
+    expect(demoEnabled({})).toBe(false);
   });
 });

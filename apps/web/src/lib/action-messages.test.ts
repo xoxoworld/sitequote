@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   customerMessageFor,
+  demoMessage,
   messageFor,
   progressMessageFor,
 } from "./action-messages";
@@ -154,5 +155,29 @@ describe("progressMessageFor", () => {
       }),
     ).toBe("다른 사람이 공정을 바꿨습니다. 화면을 새로 고쳤습니다.");
     expect(progressMessageFor({ ok: true, data: undefined })).toBeNull();
+  });
+});
+
+describe("demo refusals", () => {
+  const refused = (message: string) =>
+    ({ ok: false, status: 403, message }) as const;
+
+  it("say what a demo account cannot do, and that today's limit is reached", () => {
+    expect(messageFor(refused("Demo accounts cannot do this"))).toBe(
+      "데모 계정에서는 할 수 없습니다.",
+    );
+    expect(messageFor(refused("Demo limit reached"))).toBe(
+      "데모 한도에 도달했습니다. 내일 초기화됩니다.",
+    );
+    expect(demoMessage("Demo limit reached")).toBe(
+      "데모 한도에 도달했습니다. 내일 초기화됩니다.",
+    );
+  });
+
+  it("any other 403 keeps its text", () => {
+    expect(messageFor(refused("Forbidden resource"))).toBe(
+      "이 작업을 할 권한이 없습니다.",
+    );
+    expect(demoMessage("Forbidden resource")).toBeNull();
   });
 });

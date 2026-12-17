@@ -1,10 +1,20 @@
+import { DEMO_LIMIT_REACHED, DEMO_REFUSED } from "@sitequote/shared";
 import type { ApiResult } from "./api";
+
+/** The two refusals only demo accounts get; null for any other message. */
+export function demoMessage(message: string): string | null {
+  if (message === DEMO_REFUSED) return "데모 계정에서는 할 수 없습니다.";
+  if (message === DEMO_LIMIT_REACHED)
+    return "데모 한도에 도달했습니다. 내일 초기화됩니다.";
+  return null;
+}
 
 /** API refusals as the staff screen says them; null on success. */
 export function messageFor(result: ApiResult<unknown>): string | null {
   if (result.ok) return null;
   const m = result.message;
-  if (result.status === 403) return "이 작업을 할 권한이 없습니다.";
+  if (result.status === 403)
+    return demoMessage(m) ?? "이 작업을 할 권한이 없습니다.";
   if (m === "Already handled")
     return "다른 사람이 먼저 처리했습니다. 화면을 새로 고쳤습니다.";
   if (m === "Version is not editable")

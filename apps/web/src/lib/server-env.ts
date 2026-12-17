@@ -21,3 +21,10 @@ export function apiPublicUrl(
     ? env.API_PUBLIC_URL.replace(/\/+$/, "")
     : apiUrl(env);
 }
+
+/** Whether the sign-in page offers the demo accounts. Off unless DEMO_ENABLED is "true". */
+export function demoEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env.DEMO_ENABLED === "true";
+}

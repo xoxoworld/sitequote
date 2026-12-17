@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import { LoginForm } from "./LoginForm";
+import { demoEnabled } from "@/lib/server-env";
+import { LoginPanel } from "./LoginPanel";
 import styles from "./login.module.css";
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
@@ -18,5 +19,5 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 
 async function FormWithNext({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   const { next } = await searchParams;
-  return <LoginForm next={typeof next === "string" ? next : ""} />;
+  return <LoginPanel next={typeof next === "string" ? next : ""} demo={demoEnabled()} />;
 }

@@ -1,3 +1,5 @@
+import { demoMessage } from "./action-messages";
+
 /** The API's 10 MB photo limit plus room for the multipart boundaries and part headers. */
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024 + 64 * 1024;
 
@@ -59,6 +61,13 @@ export async function forwardPhotoUpload(
     } as RequestInit & { duplex: "half" });
   } catch {
     return refuse(503);
+  }
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => null)) as {
+      message?: unknown;
+    } | null;
+    const message = demoMessage(String(body?.message)) ?? uploadMessage(403);
+    return Response.json({ message }, { status: 403 });
   }
   if (!res.ok) {
     await res.body?.cancel();
