@@ -56,7 +56,7 @@ describe("forwardPhotoUpload", () => {
     );
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({
-      message: "사진은 10MB까지 올릴 수 있습니다.",
+      message: "사진이 너무 큽니다.",
     });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -86,7 +86,7 @@ describe("forwardPhotoUpload", () => {
       Response.json({ id: "p1", state: "processing" }, { status: 201 }),
     );
     const res = await forwardPhotoUpload(
-      upload({ size: 10 * 1024 * 1024 }),
+      upload({ size: 4 * 1024 * 1024 }),
       deps(fetchImpl),
     );
     expect(res.status).toBe(201);
@@ -110,7 +110,7 @@ describe("forwardPhotoUpload", () => {
     for (const [status, text] of [
       [415, "JPEG, PNG, WebP 사진만 올릴 수 있습니다."],
       [409, "공정 하나에 사진은 30장까지 올릴 수 있습니다."],
-      [413, "사진은 10MB까지 올릴 수 있습니다."],
+      [413, "사진이 너무 큽니다."],
       [500, "사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요."],
     ] as const) {
       const fetchImpl = vi.fn<typeof fetch>(async () =>
@@ -120,6 +120,34 @@ describe("forwardPhotoUpload", () => {
       expect(res.status).toBe(status);
       expect(await res.json()).toEqual({ message: text });
     }
+  });
+
+  it("a demo limit is passed on in Korean; any other 403 is not", async () => {
+    for (const [message, text] of [
+      ["Demo limit reached", "데모 한도에 도달했습니다. 내일 초기화됩니다."],
+      ["Forbidden resource", "이 작업을 할 수 없습니다."],
+    ]) {
+      const res = await forwardPhotoUpload(
+        upload(),
+        deps(async () => Response.json({ message }, { status: 403 })),
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: text });
+    }
+  });
+
+  it("the host's HTML loading page with status 200 is 503, not a stored photo", async () => {
+    const res = await forwardPhotoUpload(
+      upload(),
+      deps(
+        async () =>
+          new Response("<html></html>", {
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ message: uploadMessage(503) });
   });
 
   it("an unreachable API is 503 with the Korean text", async () => {

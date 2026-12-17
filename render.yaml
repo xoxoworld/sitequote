@@ -1,0 +1,44 @@
+# Render Blueprint: the API and its Redis. The web app runs on Vercel, Postgres on Neon, files on
+# Cloudflare R2. Values marked `sync: false` are typed into the dashboard and never committed.
+services:
+  - type: keyvalue
+    name: sitequote-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction # BullMQ must not lose keys
+    ipAllowList: [] # internal only
+
+  - type: web
+    name: sitequote-api
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /v1/health/live
+    # NODE_ENV=production would skip the build tools. Migrations run last: no pre-deploy on free.
+    buildCommand: >-
+      npm ci --include=dev &&
+      npm run build -w @sitequote/shared &&
+      npm run build -w @sitequote/api &&
+      npm exec -w apps/api -- prisma migrate deploy
+    startCommand: node apps/api/dist/main.js
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: SIGNUP_ENABLED, value: "false" }
+      - { key: DEMO_ENABLED, value: "true" }
+      - { key: WORKER_ENABLED, value: "true" }
+      - { key: MAIL_DRIVER, value: log }
+      - { key: TRUST_PROXY_HOPS, value: "1" } # confirm by measuring after the first deploy
+      - { key: S3_REGION, value: auto }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: LINK_SECRET, generateValue: true }
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: sitequote-redis, property: connectionString }
+      - { key: DATABASE_URL, sync: false } # Neon, the direct (not pooled) address
+      - { key: PUBLIC_WEB_URL, sync: false }
+      - { key: WEB_PROXY_SECRET, sync: false } # same value on Vercel
+      - { key: S3_ENDPOINT, sync: false }
+      - { key: S3_BUCKET, sync: false }
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }

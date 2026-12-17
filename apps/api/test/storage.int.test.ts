@@ -47,6 +47,29 @@ describe('storage', () => {
     await expect(storage.delete(key)).resolves.toBeUndefined();
   });
 
+  it('list returns every key under a prefix, also past one page of 1000', async () => {
+    const keys = Array.from({ length: 1001 }, (_, i) =>
+      storage.keyFor('photos', 'many', String(i)),
+    );
+    for (let i = 0; i < keys.length; i += 50)
+      await Promise.all(
+        keys
+          .slice(i, i + 50)
+          .map((k) => storage.put(k, Buffer.from('x'), 'image/webp')),
+      );
+    await storage.put(
+      storage.keyFor('photos', 'many-more', '1'),
+      Buffer.from('x'),
+      'image/webp',
+    );
+
+    const listed = await storage.list(storage.keyFor('photos', 'many', ''));
+    expect(listed.map((o) => o.key).sort()).toEqual(keys.sort());
+    expect(
+      Math.abs(Date.now() - listed[0]!.lastModified.getTime()),
+    ).toBeLessThan(120_000);
+  }, 60_000);
+
   it('keys carry the test prefix', () => {
     expect(storage.keyFor('pdf', 't', 'v.pdf')).toMatch(
       /^test-[0-9a-f-]+\/pdf\/t\/v\.pdf$/,

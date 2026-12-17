@@ -30,6 +30,7 @@ model Tenant {
   quoteSnapshots      QuoteSnapshot[]
   progressSteps       ProgressStep[]
   stepPhotos          StepPhoto[]
+  demoState           DemoState?
 
   @@map("tenants")
 }
@@ -471,4 +472,17 @@ model StepPhoto {
   @@unique([tenantId, id])
   @@index([tenantId, stepId, createdAt])
   @@map("step_photos")
+}
+
+/// One row, for the demo company: when its data was last reset, and today's example quotes.
+/// The version ids are plain values: deleting quotes never waits on this row.
+model DemoState {
+  tenantId          String   @id @map("tenant_id") @db.Uuid
+  resetAt           DateTime @map("reset_at") @db.Timestamptz
+  pendingVersionId  String   @map("pending_version_id") @db.Uuid
+  progressVersionId String   @map("progress_version_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("demo_states")
 }

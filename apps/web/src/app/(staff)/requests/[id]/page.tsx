@@ -2,6 +2,7 @@ import type { QuoteRequestView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
+import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
 import { formatDate, formatPhone } from "@/lib/format";
 import listStyles from "../../list.module.css";
@@ -10,7 +11,7 @@ import { createQuote } from "./actions";
 
 export default function RequestPage({ params }: PageProps<"/requests/[id]">) {
   return (
-    <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+    <Suspense fallback={<LoadingNotice />}>
       <RequestDetail params={params} />
     </Suspense>
   );

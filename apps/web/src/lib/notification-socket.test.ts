@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  HIDDEN_MS,
   connectNotifications,
   type CreateSocket,
   type SocketLike,
@@ -37,6 +38,28 @@ function fakeSocket() {
   };
 }
 
+/** A browser tab that tests hide and show. */
+function fakeTab() {
+  const listeners = new Set<() => void>();
+  const tab = {
+    visibilityState: "visible" as DocumentVisibilityState,
+    addEventListener: (_: "visibilitychange", fn: () => void) =>
+      void listeners.add(fn),
+    removeEventListener: (_: "visibilitychange", fn: () => void) =>
+      void listeners.delete(fn),
+  };
+  const set = (state: DocumentVisibilityState) => {
+    tab.visibilityState = state;
+    for (const fn of listeners) fn();
+  };
+  return {
+    tab,
+    listeners,
+    hide: () => set("hidden"),
+    show: () => set("visible"),
+  };
+}
+
 function setup(tickets: (string | null)[]) {
   const fake = fakeSocket();
   const calls = {
@@ -45,7 +68,9 @@ function setup(tickets: (string | null)[]) {
     connection: vi.fn(),
   };
   const fetchTicket = vi.fn(async () => tickets.shift() ?? null);
+  const page = fakeTab();
   const stop = connectNotifications({
+    tab: page.tab,
     url: "https://api.example.com",
     fetchTicket,
     createSocket: fake.create,
@@ -53,7 +78,7 @@ function setup(tickets: (string | null)[]) {
     onNotification: calls.notification,
     onConnectionChange: calls.connection,
   });
-  return { fake, calls, fetchTicket, stop };
+  return { fake, calls, fetchTicket, stop, page };
 }
 
 describe("connectNotifications", () => {
@@ -125,6 +150,62 @@ describe("connectNotifications", () => {
     const { fake, calls } = setup([]);
     fake.emit("notification", { quoteId: "q1" });
     expect(calls.notification).toHaveBeenCalledWith("q1");
+  });
+
+  it("a tab hidden for five minutes closes the socket, so the free server can sleep; showing it joins again", () => {
+    const { fake, page } = setup([]);
+    fake.emit("ready");
+    page.hide();
+    vi.advanceTimersByTime(HIDDEN_MS - 1);
+    expect(fake.socket.disconnect).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fake.socket.disconnect).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    expect(fake.socket.connect).not.toHaveBeenCalled();
+    page.show();
+    expect(fake.socket.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a short look at another tab keeps the socket", () => {
+    const { fake, page } = setup([]);
+    page.hide();
+    vi.advanceTimersByTime(HIDDEN_MS - 1);
+    page.show();
+    vi.advanceTimersByTime(HIDDEN_MS * 2);
+    expect(fake.socket.disconnect).not.toHaveBeenCalled();
+    expect(fake.socket.connect).not.toHaveBeenCalled();
+  });
+
+  it("a retry that was waiting does not reopen a hidden tab's socket", () => {
+    const { fake, page } = setup([]);
+    page.hide();
+    vi.advanceTimersByTime(HIDDEN_MS - 500);
+    fake.emit("disconnect", "io server disconnect");
+    vi.advanceTimersByTime(60_000);
+    expect(fake.socket.connect).not.toHaveBeenCalled();
+  });
+
+  it("after ten refusals in a row it stops asking until the tab is shown again", () => {
+    const { fake, page } = setup([]);
+    for (let i = 0; i < 10; i++) {
+      fake.emit("disconnect", "io server disconnect");
+      vi.advanceTimersByTime(30_000);
+    }
+    expect(fake.socket.connect).toHaveBeenCalledTimes(9);
+    vi.advanceTimersByTime(24 * 60 * 60_000);
+    expect(fake.socket.connect).toHaveBeenCalledTimes(9);
+    page.hide();
+    page.show();
+    expect(fake.socket.connect).toHaveBeenCalledTimes(10);
+  });
+
+  it("stop also forgets the tab", () => {
+    const { fake, page, stop } = setup([]);
+    page.hide();
+    stop();
+    expect(page.listeners.size).toBe(0);
+    vi.runAllTimers();
+    expect(fake.socket.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it("stop disconnects and cancels a pending retry", () => {

@@ -12,4 +12,5 @@ export type ApiReadiness = {
 
 export * from "./vocabulary.js";
 export * from "./money.js";
+export * from "./demo.js";
 export type * from "./api-types.js";

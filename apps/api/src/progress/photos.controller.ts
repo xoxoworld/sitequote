@@ -24,7 +24,7 @@ export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export class PhotosController {
   constructor(private readonly photos: PhotosService) {}
 
-  /** Multipart field `file`: JPEG, PNG or WebP up to 10 MB. 413 when larger, 415 when not a photo. */
+  /** Multipart field `file`: JPEG, PNG or WebP up to 10 MB and 25 megapixels. 413 when larger, 415 when not a photo. */
   @Post('steps/:stepId/photos')
   @UseInterceptors(
     // No storage given: multer keeps the file in memory; past the limit Nest answers 413.

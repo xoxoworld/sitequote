@@ -3,14 +3,16 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import type { StepPhotoView } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
+import { DemoLimitsService } from '../demo/demo-limits.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { sniffImage } from './image.js';
+import { isTooManyPixels, sniffImage } from './image.js';
 
 /** Photos one step may hold. */
 export const MAX_PHOTOS_PER_STEP = 30;
@@ -58,6 +60,7 @@ export class PhotosService {
     private readonly tenantDb: TenantDb,
     private readonly storage: StorageService,
     private readonly outbox: OutboxService,
+    private readonly demoLimits: DemoLimitsService,
   ) {}
 
   async upload(
@@ -71,6 +74,10 @@ export class PhotosService {
         'A photo must be a JPEG, PNG or WebP image',
       );
     }
+    if (await isTooManyPixels(bytes)) {
+      throw new PayloadTooLargeException('A photo may have 25 megapixels');
+    }
+    await this.demoLimits.assertBelow(actor, 'photo');
     const photoId = crypto.randomUUID();
     const keys = photoKeys(this.storage, actor.tenantId, photoId);
     // A cheap check first, so an unknown step never touches storage. The original is stored

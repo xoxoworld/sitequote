@@ -21,6 +21,7 @@ describe('parseEnv', () => {
       REDIS_URL: 'redis://h:6379',
       JWT_SECRET: 'x'.repeat(32),
       SIGNUP_ENABLED: false,
+      DEMO_ENABLED: false,
       TRUST_PROXY_HOPS: 0,
       LINK_SECRET: 'l'.repeat(32),
       PUBLIC_WEB_URL: 'http://localhost:3000',
@@ -35,6 +36,13 @@ describe('parseEnv', () => {
       S3_TIMEOUT_MS: 15000,
       STORAGE_PREFIX: '',
     });
+  });
+
+  it('DEMO_ENABLED is true or false, nothing else', () => {
+    expect(parseEnv(valid({ DEMO_ENABLED: 'true' })).DEMO_ENABLED).toBe(true);
+    expect(() => parseEnv(valid({ DEMO_ENABLED: 'yes' }))).toThrow(
+      /DEMO_ENABLED/,
+    );
   });
 
   it('defaults PORT to 4000', () => {

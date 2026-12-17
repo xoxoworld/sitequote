@@ -65,6 +65,7 @@ export function NotificationBell({
         url: socketUrl,
         fetchTicket,
         createSocket: io,
+        tab: document,
         // Anything sent while the socket was down is only in the database: count again.
         onReady: () => void reload(),
         onNotification: (quoteId) => {

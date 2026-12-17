@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApi } from "./api";
+import { callTimeoutMs, createApi } from "./api";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
@@ -44,6 +44,42 @@ describe("api", () => {
       status: 409,
       message: "Already handled",
     });
+  });
+
+  it("a 200 that is not JSON is the host's loading page, not an answer", async () => {
+    const api = createApi({
+      baseUrl: "http://api.test",
+      token: async () => undefined,
+      fetchImpl: async () =>
+        new Response("<html></html>", {
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    await expect(api("GET", "/me")).resolves.toEqual({
+      ok: false,
+      status: 503,
+      message: "API unreachable",
+    });
+  });
+
+  it("gives up on a call that is never answered", async () => {
+    const api = createApi({
+      baseUrl: "http://api.test",
+      token: async () => undefined,
+      timeoutMs: () => 20,
+      fetchImpl: (_url, init) =>
+        new Promise((_resolve, reject) =>
+          init!.signal!.addEventListener("abort", () =>
+            reject(init!.signal!.reason),
+          ),
+        ),
+    });
+    await expect(api("GET", "/me")).resolves.toMatchObject({ status: 503 });
+  });
+
+  it("waits 10 seconds for a read and 30 for a change", () => {
+    expect(callTimeoutMs("GET")).toBe(10_000);
+    expect(callTimeoutMs("POST")).toBe(30_000);
   });
 
   it("uses the first message of a validation array", async () => {

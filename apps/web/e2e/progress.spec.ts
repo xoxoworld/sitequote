@@ -7,6 +7,7 @@ const manager = stateFile("manager");
 const estimator = stateFile("estimator");
 const FIXTURES = join(__dirname, "..", "..", "api", "test", "fixtures");
 const PNG = readFileSync(join(FIXTURES, "photo.png"));
+const LARGE = readFileSync(join(FIXTURES, "photo-large-exif.jpg"));
 const PDF = readFileSync(join(FIXTURES, "not-an-image.pdf"));
 
 const step = (page: Page, name: string) =>
@@ -120,7 +121,7 @@ test.describe("construction progress", () => {
     await expect(step(page, "마감 청소")).toHaveCount(0);
   });
 
-  test("refused uploads say why: not an image, and over 10MB both before and after the web server's own check", async ({
+  test("refused uploads say why: not an image, and too large to send", async ({
     page,
   }) => {
     const { quoteId } = await acceptedQuote(`공정거절${Date.now()}`);
@@ -136,32 +137,62 @@ test.describe("construction progress", () => {
       "JPEG, PNG, WebP 사진만 올릴 수 있습니다.",
     );
 
-    // Under the web route's limit, so it reaches the API whole (the proxy keeps 11 MB).
-    const justOver = Buffer.concat([
-      PNG,
-      Buffer.alloc(10 * 1024 * 1024 + 1024 - PNG.length),
-    ]);
-    await upload(page, "방수", {
-      name: "big.png",
-      mimeType: "image/png",
-      buffer: justOver,
+    // Nothing the browser can shrink, and over the limit: it is never sent.
+    let sent = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes("/files/progress/")) sent++;
     });
-    await expect(alert).toContainText(
-      "big.png: 사진은 10MB까지 올릴 수 있습니다.",
-    );
-
-    // Over the web route's limit: refused before the API.
     await upload(page, "방수", {
       name: "huge.png",
       mimeType: "image/png",
-      buffer: Buffer.alloc(11 * 1024 * 1024),
+      buffer: Buffer.alloc(5 * 1024 * 1024),
     });
-    await expect(alert).toContainText(
-      "huge.png: 사진은 10MB까지 올릴 수 있습니다.",
-    );
+    await expect(alert).toContainText("huge.png: 사진이 너무 큽니다.");
+    expect(sent).toBe(0);
     await expect(
       step(page, "방수").getByRole("list", { name: "방수 사진" }),
     ).toHaveCount(0);
+  });
+
+  test("a large phone photo arrives upright, at most 2560 px and without EXIF", async ({
+    page,
+  }) => {
+    const { quoteId } = await acceptedQuote(`공정큰사진${Date.now()}`);
+    await page.goto(`/quotes/${quoteId}`);
+    expect(LARGE.includes("Exif")).toBe(true);
+    await upload(page, "철거", {
+      name: "phone.jpg",
+      mimeType: "image/jpeg",
+      buffer: LARGE,
+    });
+    const thumb = step(page, "철거").getByRole("img", { name: "철거 사진 1" });
+    await expect(thumb).toBeVisible({ timeout: 30_000 });
+    const original = (await thumb.getAttribute("src"))!.replace(
+      /thumb$/,
+      "original",
+    );
+    const photo = await page.evaluate(async (url) => {
+      const blob = await (await fetch(url)).blob();
+      const bitmap = await createImageBitmap(blob);
+      const bytes = new TextDecoder("latin1").decode(await blob.arrayBuffer());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(bitmap, 0, 0);
+      // The fixture's left edge is red as stored, so its top is red once turned upright.
+      const [r, g] = ctx.getImageData(bitmap.width / 2, 20, 1, 1).data;
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        exif: bytes.includes("Exif"),
+        redOnTop: r! > 150 && g! < 100,
+      };
+    }, original);
+    expect(photo).toEqual({
+      width: 1920,
+      height: 2560,
+      exif: false,
+      redOnTop: true,
+    });
   });
 
   test("the quote list shows the contracted quote's progress", async ({

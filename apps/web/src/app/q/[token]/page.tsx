@@ -5,6 +5,8 @@ import { Suspense } from "react";
 import { CustomerDecision } from "@/components/CustomerDecision";
 import { CustomerProgress } from "@/components/CustomerProgress";
 import { ItemsTable } from "@/components/ItemsTable";
+import { LoadingNotice } from "@/components/waking/LoadingNotice";
+import { RefreshWhenAwake } from "@/components/waking/RefreshWhenAwake";
 import { formatIsoDate } from "@/lib/format";
 import { isLinkToken } from "@/lib/link-token";
 import { publicApi } from "@/lib/public-api";
@@ -26,7 +28,7 @@ const NOTICES: Record<PublicNotice, string> = {
 export default function CustomerQuotePage(props: PageProps<"/q/[token]">) {
   return (
     <main className={styles.page}>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<LoadingNotice />}>
         <CustomerQuote {...props} />
       </Suspense>
     </main>
@@ -42,7 +44,7 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
   );
   if (!result.ok) {
     if (result.status === 404) notFound();
-    return (
+    const refused = (
       <section className={styles.card}>
         <p role="alert" className={styles.notice}>
           {result.status === 429
@@ -50,6 +52,11 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
             : "견적서를 불러오지 못했습니다. 잠시 후 다시 열어 주세요."}
         </p>
       </section>
+    );
+    return result.status === 503 ? (
+      <RefreshWhenAwake>{refused}</RefreshWhenAwake>
+    ) : (
+      refused
     );
   }
   const quote = result.data;

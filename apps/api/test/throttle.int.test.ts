@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { DEMO_EMAILS } from '@sitequote/shared';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { createTestApp } from './helpers/app.js';
@@ -27,6 +28,15 @@ describe('sign-in rate limit', () => {
   it('the sixth failed sign-in for one email within 15 minutes is 429', async () => {
     for (let i = 0; i < 5; i++) await attempt('target@example.com').expect(401);
     await attempt(' Target@Example.com').expect(429);
+  });
+
+  it('the shared demo accounts are not limited per account, only per address', async () => {
+    for (let i = 0; i < 8; i++)
+      await attempt(
+        i % 2
+          ? DEMO_EMAILS.owner
+          : ' Owner@' + DEMO_EMAILS.owner.split('@')[1]!,
+      ).expect(401);
   });
 
   it('another email from the same IP is not blocked', async () => {

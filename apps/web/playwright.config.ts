@@ -39,6 +39,8 @@ export default defineConfig({
       env: {
         PORT: "4000",
         SIGNUP_ENABLED: "true",
+        // The demo company lives beside the company of each run.
+        DEMO_ENABLED: "true",
         WEB_PROXY_SECRET,
         LINK_SECRET:
           process.env.LINK_SECRET ??
@@ -54,7 +56,12 @@ export default defineConfig({
       command: "npm run start -w apps/web",
       cwd: "../..",
       url: "http://localhost:3000/login",
-      env: { API_URL: "http://localhost:4000", API_PUBLIC_URL: "http://localhost:4000", WEB_PROXY_SECRET },
+      env: {
+        API_URL: "http://localhost:4000",
+        API_PUBLIC_URL: "http://localhost:4000",
+        WEB_PROXY_SECRET,
+        DEMO_ENABLED: "true",
+      },
       reuseExistingServer: !CI,
       timeout: 60_000,
     },

@@ -11,6 +11,7 @@ import {
 import { CurrentUser, Public } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
 import { Roles } from '../auth/roles.decorator.js';
+import { refuseInDemo } from '../demo/demo.js';
 import { AcceptInvitationDto, CreateInvitationDto } from './invitations.dto.js';
 import { InvitationsService } from './invitations.service.js';
 
@@ -22,6 +23,7 @@ export class InvitationsController {
   @Roles('owner')
   @Post()
   create(@CurrentUser() actor: Principal, @Body() body: CreateInvitationDto) {
+    refuseInDemo(actor);
     return this.invitations.create(actor, body);
   }
 
@@ -34,11 +36,12 @@ export class InvitationsController {
   @Roles('owner')
   @Delete(':id')
   @HttpCode(204)
-  cancel(
+  async cancel(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
-    return this.invitations.cancel(actor, id);
+    refuseInDemo(actor);
+    await this.invitations.cancel(actor, id);
   }
 
   /** Creates the account in the inviting company and signs it in. */

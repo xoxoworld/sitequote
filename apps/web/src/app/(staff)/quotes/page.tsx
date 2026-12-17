@@ -2,6 +2,7 @@ import type { Page, QuoteListItem } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
 import { formatDate, formatWon } from "@/lib/format";
 import styles from "../list.module.css";
@@ -12,7 +13,7 @@ export default function QuotesPage({ searchParams }: PageProps<"/quotes">) {
       <div className={styles.head}>
         <h1>견적서</h1>
       </div>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<LoadingNotice />}>
         <QuoteTable searchParams={searchParams} />
       </Suspense>
     </>

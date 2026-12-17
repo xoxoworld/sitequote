@@ -10,6 +10,16 @@ export type ApiResult<T> =
   { ok: true; data: T } | { ok: false; status: number; message: string };
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/** How long one call may take. A sleeping server is waited for in the browser, not here. */
+export const callTimeoutMs = (method: Method) =>
+  method === "GET" ? 10_000 : 30_000;
+
+const UNREACHABLE = {
+  ok: false,
+  status: 503,
+  message: "API unreachable",
+} as const;
+
 /** An API caller with its base URL, token source and fetch injected (tests use fakes). */
 export function createApi(deps: {
   baseUrl: string;
@@ -17,6 +27,7 @@ export function createApi(deps: {
   /** Headers naming the person's address for the API's rate limits (see client-ip.ts). */
   forward?: () => Promise<Record<string, string>>;
   fetchImpl?: typeof fetch;
+  timeoutMs?: (method: Method) => number;
 }) {
   const fetchImpl = deps.fetchImpl ?? fetch;
   return async function call<T>(
@@ -37,12 +48,15 @@ export function createApi(deps: {
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
+        signal: AbortSignal.timeout((deps.timeoutMs ?? callTimeoutMs)(method)),
       });
     } catch {
-      return { ok: false, status: 503, message: "API unreachable" };
+      return UNREACHABLE;
     }
     const data: unknown =
       res.status === 204 ? undefined : await res.json().catch(() => undefined);
+    // The API's only empty answer is 204: anything else without JSON is the host's loading page.
+    if (res.ok && res.status !== 204 && data === undefined) return UNREACHABLE;
     if (res.ok) return { ok: true, data: data as T };
     const message = (data as { message?: unknown } | undefined)?.message;
     return {

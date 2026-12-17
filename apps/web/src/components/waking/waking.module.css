@@ -1,0 +1,12 @@
+.notice {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-left: 4px solid var(--status-in_review);
+  background: var(--surface);
+}
+
+.page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 64px 24px;
+}
