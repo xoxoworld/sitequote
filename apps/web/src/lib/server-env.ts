@@ -5,7 +5,7 @@
 export function apiUrl(
   env: Record<string, string | undefined> = process.env,
 ): string {
-  const url = env.API_URL;
+  const url = env.API_URL?.trim();
   if (!url) throw new Error("API_URL is not set");
   return url.replace(/\/+$/, "");
 }
@@ -17,14 +17,13 @@ export function apiUrl(
 export function apiPublicUrl(
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return env.API_PUBLIC_URL
-    ? env.API_PUBLIC_URL.replace(/\/+$/, "")
-    : apiUrl(env);
+  const url = env.API_PUBLIC_URL?.trim();
+  return url ? url.replace(/\/+$/, "") : apiUrl(env);
 }
 
 /** Whether the sign-in page offers the demo accounts. Off unless DEMO_ENABLED is "true". */
 export function demoEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return env.DEMO_ENABLED === "true";
+  return env.DEMO_ENABLED?.trim() === "true";
 }
