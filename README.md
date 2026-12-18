@@ -309,7 +309,7 @@ sequenceDiagram
   T->>C: 성공 주소로 이동 (paymentKey, orderId, amount)
   C->>W: /payment/success
   W->>A: 승인 요청 (저장된 금액과 대조)
-  A->>T: 결제 승인 (Idempotency-Key = orderId)
+  A->>T: 결제 승인 (Idempotency-Key = orderId:paymentKey)
   A-->>C: 결제 완료 + 직원 알림
   T-->>A: 웹훅 (상태가 바뀌면)
 ```
