@@ -188,6 +188,32 @@ describe('customer deposit payment', () => {
     expect((await order(token).expect(200)).body.orderId).toBe(orderId);
   });
 
+  it('after a bogus paymentKey, the real payment of the same order is confirmed (its own Toss key)', async () => {
+    const { token, orderId, paymentKey } = await authorised();
+    const bogus = await confirm(token, {
+      paymentKey: 'pk_made_up',
+      orderId,
+      amount: DEPOSIT,
+    }).expect(400);
+    expect(bogus.body.code).toBe('NOT_FOUND_PAYMENT');
+    expect(
+      (await prisma.payment.findUniqueOrThrow({ where: { orderId } })).status,
+    ).toBe('ready');
+    const ok = await confirm(token, {
+      paymentKey,
+      orderId,
+      amount: DEPOSIT,
+    }).expect(200);
+    expect(ok.body.status).toBe('paid');
+    expect(confirmCalls().map((c) => c.idempotencyKey)).toEqual([
+      `${orderId}:pk_made_up`,
+      `${orderId}:${paymentKey}`,
+    ]);
+    expect(
+      await prisma.payment.findUniqueOrThrow({ where: { orderId } }),
+    ).toMatchObject({ status: 'done', paymentKey });
+  });
+
   it('an unknown outcome (timeout) is 202 processing and blocks a new order', async () => {
     const { token, orderId, paymentKey } = await authorised();
     fake.failNext('timeout');

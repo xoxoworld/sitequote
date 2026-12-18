@@ -22,7 +22,7 @@ describe('TossClient (against the fake)', () => {
   });
   afterEach(() => toss.close());
 
-  it('confirms with Basic auth and the order id as Idempotency-Key', async () => {
+  it('confirms with Basic auth and the order and payment key as Idempotency-Key', async () => {
     const paymentKey = toss.approve('sq-order-1', 5000);
     const res = await client.confirm({
       paymentKey,
@@ -45,7 +45,7 @@ describe('TossClient (against the fake)', () => {
     expect(toss.calls[0]).toMatchObject({
       method: 'POST',
       path: '/v1/payments/confirm',
-      idempotencyKey: 'sq-order-1',
+      idempotencyKey: `sq-order-1:${paymentKey}`,
       body: { paymentKey, orderId: 'sq-order-1', amount: 5000 },
     });
   });

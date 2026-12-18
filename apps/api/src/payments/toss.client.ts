@@ -79,6 +79,12 @@ export class TossClient implements OnModuleInit {
       );
   }
 
+  /**
+   * Keyed by order and payment: a repeat of the same confirm gets Toss's first answer (no double
+   * approve), while a different paymentKey for the order (after a bogus one, whose error Toss
+   * would replay for 15 days under an order-only key) gets its own answer. At most 64 + 1 + 200
+   * characters, under Toss's 300.
+   */
   confirm(i: { paymentKey: string; orderId: string; amount: number }) {
     return this.call(
       'confirm',
@@ -86,7 +92,7 @@ export class TossClient implements OnModuleInit {
       'POST',
       '/v1/payments/confirm',
       i,
-      i.orderId,
+      `${i.orderId}:${i.paymentKey}`,
     );
   }
 
