@@ -71,23 +71,28 @@ export class PaymentsReconcileService {
   /**
    * A Toss webhook. Only PAYMENT_STATUS_CHANGED for one of our orders is acted on, and then only
    * on what Toss answers for the paymentKey (checked against the order in applyTossState).
-   * Throws only when our database does (the controller answers 500 and Toss sends it again).
+   * 'unverified' when Toss gave no answer to the lookup (the controller answers 503 so Toss sends
+   * it again). Throws only when our database does (500, and Toss sends it again too).
    */
-  async webhook(body: unknown): Promise<void> {
-    if (!this.toss.enabled) return;
+  async webhook(body: unknown): Promise<'handled' | 'unverified'> {
+    if (!this.toss.enabled) return 'handled';
     const hint = webhookHint(body);
-    if (!hint) return;
+    if (!hint) return 'handled';
     const payment = await this.prisma.payment.findUnique({
       where: { orderId: hint.orderId },
       select: REF,
     });
-    if (!payment) return;
+    if (!payment) return 'handled';
     const res = await this.toss.getPayment(hint.paymentKey);
     if (!res.ok) {
       this.logger.warn(`webhook ${payment.orderId}: ${failure(res)}`);
-      return;
+      // No answer from Toss: the webhook may be the only news of a late DONE on a closed order
+      // (the sweep does not re-read those), so Toss must send it again. A 404 (forged or
+      // foreign paymentKey) is an answer: nothing to do.
+      return res.kind === 'unknown' ? 'unverified' : 'handled';
     }
     await this.payments.sync(payment, res.value, 'webhook');
+    return 'handled';
   }
 
   /**

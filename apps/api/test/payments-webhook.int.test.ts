@@ -292,6 +292,76 @@ describe('Toss webhook', () => {
     expect(fake.calls).toHaveLength(0);
   });
 
+  /** A: closed (aborted) but approved at Toss after all. B: paid, unless `payB` is false. */
+  async function lateDoneOnClosedOrder(payB: boolean) {
+    const a = await authorised(server, fake);
+    await prisma.payment.update({
+      where: { orderId: a.orderId },
+      data: { status: 'aborted' },
+    });
+    let bOrderId: string | null = null;
+    if (payB) {
+      bOrderId = (
+        (await openOrder(server, a.token).expect(200)).body as {
+          orderId: string;
+        }
+      ).orderId;
+      const bKey = fake.approve(bOrderId, DEPOSIT);
+      await confirmPayment(server, a.token, {
+        paymentKey: bKey,
+        orderId: bOrderId,
+        amount: DEPOSIT,
+      }).expect(200);
+    }
+    fake.payments.get(a.paymentKey)!.status = 'DONE';
+    fake.calls.length = 0;
+    return { a, bOrderId };
+  }
+
+  for (const kind of ['timeout', 'server'] as const)
+    it(`a lookup that fails (${kind}) is 503 so Toss sends it again; the retry cancels the late duplicate`, async () => {
+      const { a, bOrderId } = await lateDoneOnClosedOrder(true);
+      const body = statusChanged({
+        orderId: a.orderId,
+        paymentKey: a.paymentKey,
+        status: 'DONE',
+      });
+      fake.failNext(kind, `/v1/payments/${a.paymentKey}`);
+      const res = await hook(body).expect(503);
+      expect(res.body).toEqual({ ok: false });
+      expect(await rowOf(a.orderId)).toMatchObject({
+        status: 'aborted',
+        paymentKey: null,
+      });
+      expect(fake.calls.filter((c) => c.path.endsWith('/cancel'))).toEqual([]);
+
+      await hook(body).expect(200);
+      expect(
+        fake.calls
+          .filter((c) => c.path.endsWith('/cancel'))
+          .map((c) => c.idempotencyKey),
+      ).toEqual([`dup-${a.paymentKey}`]);
+      expect(fake.payments.get(a.paymentKey)!.status).toBe('CANCELED');
+      expect((await rowOf(bOrderId!)).status).toBe('done');
+    });
+
+  it('a lookup that fails is 503; the retry makes the late DONE paid when nothing else is', async () => {
+    const { a } = await lateDoneOnClosedOrder(false);
+    const body = statusChanged({
+      orderId: a.orderId,
+      paymentKey: a.paymentKey,
+    });
+    fake.failNext('timeout');
+    await hook(body).expect(503);
+    expect((await rowOf(a.orderId)).status).toBe('aborted');
+    await hook(body).expect(200);
+    expect(await rowOf(a.orderId)).toMatchObject({
+      status: 'done',
+      paymentKey: a.paymentKey,
+    });
+    expect(await completedNotifications()).toBe(2);
+  });
+
   async function rowOf(orderId: string) {
     return prisma.payment.findUniqueOrThrow({ where: { orderId } });
   }
