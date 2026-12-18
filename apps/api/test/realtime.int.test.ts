@@ -7,6 +7,7 @@ import { createTestApp } from './helpers/app.js';
 import { bearer } from './helpers/auth.js';
 import { addMember, companyWithMember } from './helpers/company.js';
 import { resetDb } from './helpers/db.js';
+import { companyId, keyFor, sendInquiry } from './helpers/integration.js';
 import { createQuote, inDays, ITEMS, saveContent } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
 
@@ -112,6 +113,18 @@ describe('realtime notifications', () => {
     const received = nextNotification(socket);
     await approve(manager.accessToken, quoteId);
     expect(await received).toEqual({ quoteId });
+  });
+
+  it('a partner inquiry reaches the socket with the request id', async () => {
+    const { owner, estimator } = await inReview(server);
+    const { socket, outcome } = await connect({
+      ticket: await ticket(estimator.accessToken),
+    });
+    expect(outcome).toBe('ready');
+    const received = nextNotification(socket);
+    const tenantId = await companyId(server, owner.accessToken);
+    const requestId = await sendInquiry(server, await keyFor(app, tenantId));
+    expect(await received).toEqual({ requestId });
   });
 
   it('a ticket works once', async () => {

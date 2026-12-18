@@ -164,9 +164,11 @@ export type NotificationKind =
 export type NotificationView<D = string> = {
   id: string;
   kind: NotificationKind;
-  quoteId: string;
-  quoteNumber: string;
-  versionNo: number;
+  /** The quote fields are null for request_received, which names a request instead. */
+  quoteId: string | null;
+  quoteNumber: string | null;
+  versionNo: number | null;
+  requestId: string | null;
   customerName: string;
   /** The staff member who acted; null for the customer or the server. */
   actorName: string | null;

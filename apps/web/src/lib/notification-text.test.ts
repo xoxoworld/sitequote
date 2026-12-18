@@ -11,6 +11,7 @@ const n = (
   quoteId: "q1",
   quoteNumber: "Q-2026-0001",
   versionNo: 2,
+  requestId: null,
   customerName: "김민지",
   actorName,
   createdAt: "2026-12-16T03:00:00.000Z",

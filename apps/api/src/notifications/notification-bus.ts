@@ -9,7 +9,12 @@ import type { Redis } from 'ioredis';
 import type { Env } from '../config/env.js';
 import { REDIS } from '../redis/redis.module.js';
 
-export type NotificationEvent = { userIds: string[]; quoteId: string };
+/** A quote notice names its quote; a partner inquiry (stage 7) names its request. */
+export type NotificationEvent = {
+  userIds: string[];
+  quoteId?: string;
+  requestId?: string;
+};
 
 /**
  * Carries "new notification" events from whatever process wrote them (a request, the queue

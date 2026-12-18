@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { DemoLimitsService } from '../demo/demo-limits.service.js';
 import { isDemo } from '../demo/demo.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { NotificationBus } from '../notifications/notification-bus.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { TenantDb } from '../tenancy/tenant-db.js';
 import type { InboundInquiryDto } from './inquiries.dto.js';
 import { maskInquiry } from './mask.js';
@@ -18,6 +20,8 @@ export class InquiriesService {
   constructor(
     private readonly tenantDb: TenantDb,
     private readonly demoLimits: DemoLimitsService,
+    private readonly notifications: NotificationsService,
+    private readonly bus: NotificationBus,
   ) {}
 
   /**
@@ -50,8 +54,8 @@ export class InquiriesService {
       description: dto.description,
     };
     try {
-      const row = await db.$transaction((tx) =>
-        tx.quoteRequest.create({
+      const { id, userIds } = await db.$transaction(async (tx) => {
+        const row = await tx.quoteRequest.create({
           data: {
             tenantId,
             ...(isDemo(tenantId) ? maskInquiry(personal) : personal),
@@ -61,9 +65,15 @@ export class InquiriesService {
             externalKey,
           },
           select: { id: true },
-        }),
-      );
-      return { kind: 'created', id: row.id };
+        });
+        const userIds = await this.notifications.recordRequestReceived(tx, {
+          tenantId,
+          requestId: row.id,
+        });
+        return { id: row.id, userIds };
+      });
+      this.bus.publish({ userIds, requestId: id });
+      return { kind: 'created', id };
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
