@@ -22,7 +22,8 @@
     "lint:types": "oxlint --type-aware src/ test/",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev"
+    "db:migrate": "prisma migrate dev",
+    "integration-key": "node scripts/integration-key.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1190.0",

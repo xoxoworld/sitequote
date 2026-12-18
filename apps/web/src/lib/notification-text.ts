@@ -19,6 +19,8 @@ export function notificationText(n: NotificationView): string {
       return `${n.customerName} 님이 ${quote}을 거절했습니다.`;
     case "expiring_soon":
       return `${quote}의 유효기간이 3일 남았습니다.`;
+    case "request_received":
+      return `홈페이지에서 새 견적 요청이 들어왔습니다 · ${n.customerName}`;
   }
 }
 

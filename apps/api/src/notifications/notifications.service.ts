@@ -54,17 +54,24 @@ export class NotificationsService {
     });
     const page = toPage(rows, limit);
     return {
-      items: page.items.map((n) => ({
-        id: n.id,
-        kind: n.kind,
-        quoteId: n.version.quote.id,
-        quoteNumber: n.version.quote.number,
-        versionNo: n.version.versionNo,
-        customerName: n.version.quote.request.customerName,
-        actorName: n.actor?.name ?? null,
-        createdAt: n.createdAt,
-        readAt: n.readAt,
-      })),
+      // Request notifications (stage 7) are not listed yet.
+      items: page.items.flatMap((n) =>
+        n.version
+          ? [
+              {
+                id: n.id,
+                kind: n.kind,
+                quoteId: n.version.quote.id,
+                quoteNumber: n.version.quote.number,
+                versionNo: n.version.versionNo,
+                customerName: n.version.quote.request.customerName,
+                actorName: n.actor?.name ?? null,
+                createdAt: n.createdAt,
+                readAt: n.readAt,
+              },
+            ]
+          : [],
+      ),
       nextCursor: page.nextCursor,
     };
   }

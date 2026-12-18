@@ -43,6 +43,12 @@ describe("notificationText", () => {
   ] as const)("%s needs no staff name", (kind, text) => {
     expect(notificationText(n(kind, null))).toBe(text);
   });
+
+  it("request_received names the customer of a partner inquiry", () => {
+    expect(notificationText(n("request_received", null))).toBe(
+      "홈페이지에서 새 견적 요청이 들어왔습니다 · 김민지",
+    );
+  });
 });
 
 describe("notificationHref", () => {

@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule, minutes } from '@nestjs/throttler';
 import { AuditModule } from './audit/audit.module.js';
 import { clientIp } from './common/client-ip.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
 import { accountEmail } from './auth/account-email.js';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
@@ -95,6 +96,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     PublicLinksModule,
     ProgressModule,
     ExpiryModule,
+    IntegrationsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
