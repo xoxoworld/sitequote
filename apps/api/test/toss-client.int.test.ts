@@ -1,0 +1,156 @@
+import type { ConfigService } from '@nestjs/config';
+import type { Env } from '../src/config/env.js';
+import { TossClient } from '../src/payments/toss.client.js';
+import { startFakeToss, type FakeToss } from './fake-toss.mjs';
+
+describe('TossClient (against the fake)', () => {
+  let toss: FakeToss;
+  const clientFor = (url: string, timeoutMs = 5000) =>
+    new TossClient({
+      get: (key: string) =>
+        ({
+          TOSS_SECRET_KEY: 'test_sk_secret',
+          TOSS_API_URL: url,
+          TOSS_TIMEOUT_MS: timeoutMs,
+        })[key],
+    } as unknown as ConfigService<Env, true>);
+  let client: TossClient;
+
+  beforeEach(async () => {
+    toss = await startFakeToss();
+    client = clientFor(toss.url);
+  });
+  afterEach(() => toss.close());
+
+  it('confirms with Basic auth and the order id as Idempotency-Key', async () => {
+    const paymentKey = toss.approve('sq-order-1', 5000);
+    const res = await client.confirm({
+      paymentKey,
+      orderId: 'sq-order-1',
+      amount: 5000,
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      value: {
+        paymentKey,
+        orderId: 'sq-order-1',
+        status: 'DONE',
+        totalAmount: 5000,
+        balanceAmount: 5000,
+        method: null,
+        cancels: [],
+      },
+    });
+    expect(toss.calls).toHaveLength(1);
+    expect(toss.calls[0]).toMatchObject({
+      method: 'POST',
+      path: '/v1/payments/confirm',
+      idempotencyKey: 'sq-order-1',
+      body: { paymentKey, orderId: 'sq-order-1', amount: 5000 },
+    });
+  });
+
+  it('sends Basic base64(secret:) authorization', async () => {
+    let auth: string | undefined;
+    const server = (await import('node:http')).createServer((req, res) => {
+      auth = req.headers.authorization;
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end('{"code":"NOT_FOUND_PAYMENT","message":"x"}');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const { port } = server.address() as { port: number };
+    await clientFor(`http://127.0.0.1:${port}`).getPayment('pk');
+    await new Promise((r) => server.close(r));
+    expect(auth).toBe(
+      `Basic ${Buffer.from('test_sk_secret:').toString('base64')}`,
+    );
+  });
+
+  it('maps a card rejection to rejected with the Toss code', async () => {
+    const paymentKey = toss.approve('sq-order-2', 100);
+    toss.failNext('reject');
+    expect(
+      await client.confirm({ paymentKey, orderId: 'sq-order-2', amount: 100 }),
+    ).toMatchObject({
+      ok: false,
+      kind: 'rejected',
+      status: 400,
+      code: 'REJECT_CARD_COMPANY',
+    });
+  });
+
+  it('maps a timeout to unknown/timeout', async () => {
+    const fast = clientFor(toss.url, 300);
+    toss.failNext('timeout');
+    expect(await fast.getByOrderId('x')).toEqual({
+      ok: false,
+      kind: 'unknown',
+      reason: 'timeout',
+    });
+  });
+
+  it('maps a 5xx to unknown/server', async () => {
+    toss.failNext('server');
+    expect(await client.getPayment('pk')).toEqual({
+      ok: false,
+      kind: 'unknown',
+      reason: 'server',
+    });
+  });
+
+  it('maps a closed port to unknown/network', async () => {
+    const dead = clientFor(toss.url);
+    await toss.close();
+    expect(await dead.getPayment('pk')).toEqual({
+      ok: false,
+      kind: 'unknown',
+      reason: 'network',
+    });
+    toss = await startFakeToss(); // for afterEach
+  });
+
+  it('getByOrderId of an unknown order is rejected NOT_FOUND_PAYMENT', async () => {
+    expect(await client.getByOrderId('sq-nope')).toMatchObject({
+      ok: false,
+      kind: 'rejected',
+      status: 404,
+      code: 'NOT_FOUND_PAYMENT',
+    });
+  });
+
+  it('getByOrderId and getPayment return the payment', async () => {
+    const paymentKey = toss.approve('sq-order-3', 700);
+    expect(await client.getByOrderId('sq-order-3')).toMatchObject({
+      ok: true,
+      value: { paymentKey, status: 'READY' },
+    });
+    expect(await client.getPayment(paymentKey)).toMatchObject({
+      ok: true,
+      value: { orderId: 'sq-order-3' },
+    });
+  });
+
+  it('cancel passes amount, reason and the idempotency key', async () => {
+    const paymentKey = toss.approve('sq-order-4', 1000);
+    await client.confirm({ paymentKey, orderId: 'sq-order-4', amount: 1000 });
+    const res = await client.cancel(paymentKey, {
+      amount: 400,
+      reason: '고객 요청',
+      idempotencyKey: 'refund-key-1',
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      value: {
+        status: 'PARTIAL_CANCELED',
+        balanceAmount: 600,
+        cancels: [{ cancelAmount: 400, cancelReason: '고객 요청' }],
+      },
+    });
+    expect(toss.calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: `/v1/payments/${paymentKey}/cancel`,
+      idempotencyKey: 'refund-key-1',
+      body: { cancelAmount: 400, cancelReason: '고객 요청' },
+    });
+  });
+});

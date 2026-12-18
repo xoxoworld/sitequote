@@ -176,6 +176,12 @@ describe('parseEnv', () => {
     expect(set.TOSS_TIMEOUT_MS).toBe(5000);
   });
 
+  it('treats blank Toss keys as unset', () => {
+    const env = parseEnv(valid({ TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }));
+    expect(env.TOSS_CLIENT_KEY).toBeUndefined();
+    expect(env.TOSS_SECRET_KEY).toBeUndefined();
+  });
+
   it('S3 keys are required in production', () => {
     expect(() => parseEnv(valid({ NODE_ENV: 'production' }))).toThrow(
       /S3_ACCESS_KEY_ID[\s\S]*S3_SECRET_ACCESS_KEY/,
