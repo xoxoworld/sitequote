@@ -1,3 +1,4 @@
+import type { VersionSummary } from '@sitequote/shared';
 import type { QuoteStatus } from '../generated/prisma/enums.js';
 
 /** Statuses of a version still in play; at most one per quote (stage 3a, task 6). */
@@ -25,7 +26,7 @@ type VersionRow = {
   createdAt: Date;
 };
 
-export function versionSummary(v: VersionRow) {
+export function versionSummary(v: VersionRow): VersionSummary<Date> {
   return {
     versionNo: v.versionNo,
     status: v.status,
@@ -36,6 +37,8 @@ export function versionSummary(v: VersionRow) {
     vat: won(v.vat),
     total: won(v.total),
     createdAt: v.createdAt,
+    // Task 4 fills this once accepted versions carry a payment.
+    deposit: null,
   };
 }
 

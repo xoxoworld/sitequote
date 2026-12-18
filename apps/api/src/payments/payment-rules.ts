@@ -1,18 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import type { PublicDepositStatus } from '@sitequote/shared';
+import type { PaymentStatus } from '../generated/prisma/enums.js';
 import type { Env } from '../config/env.js';
-
-// Task 2 swaps these for the generated Prisma enum and the shared type.
-export type PaymentStatus =
-  | 'ready'
-  | 'confirming'
-  | 'done'
-  | 'aborted'
-  | 'expired'
-  | 'partial_refunded'
-  | 'refunded';
-
-export type PublicDepositStatus =
-  'unpaid' | 'processing' | 'paid' | 'partially_refunded' | 'refunded';
 
 export const DEPOSIT_RATE_PERCENT = 10;
 

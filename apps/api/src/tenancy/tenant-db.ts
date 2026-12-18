@@ -100,6 +100,8 @@ const SCOPED_MODELS = [
   'progressStep',
   'stepPhoto',
   'integrationKey',
+  'payment',
+  'paymentRefund',
 ] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 

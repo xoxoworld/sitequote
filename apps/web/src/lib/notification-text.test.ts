@@ -50,6 +50,13 @@ describe("notificationText", () => {
       "홈페이지에서 새 견적 요청이 들어왔습니다 · 김민지",
     );
   });
+
+  it.each([
+    ["payment_completed", "계약금이 결제되었습니다 · 김민지"],
+    ["payment_refunded", "계약금이 환불되었습니다 · 김민지"],
+  ] as const)("%s names the customer", (kind, text) => {
+    expect(notificationText(n(kind, null))).toBe(text);
+  });
 });
 
 describe("notificationHref", () => {

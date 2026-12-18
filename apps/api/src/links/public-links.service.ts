@@ -293,6 +293,8 @@ export class PublicLinksService {
         version.status === 'accepted'
           ? await this.steps.forCustomer(link.tenantId, version)
           : null,
+      // Task 4 fills this in.
+      payment: null,
     };
   }
 
