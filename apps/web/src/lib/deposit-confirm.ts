@@ -1,6 +1,5 @@
 import "server-only";
 import type { PublicDeposit, PublicQuoteView } from "@sitequote/shared";
-import { customerMessageFor } from "./action-messages";
 import { tossFailMessage } from "./deposit";
 import { publicApi } from "./public-api";
 
@@ -10,6 +9,7 @@ export type ConfirmOutcome =
   | { kind: "failed"; message: string };
 
 const CONFIRM_FAILED = "결제를 확인하지 못했습니다. 잠시 뒤 새로고침해 주세요.";
+const NOT_FOUND = "결제 정보를 찾지 못했습니다. 견적서로 돌아가 다시 시도해 주세요.";
 
 /**
  * Asks the API to confirm the payment Toss just approved. Safe to repeat (the API is idempotent),
@@ -29,6 +29,6 @@ export async function confirmDeposit(
     return { kind: "failed", message: CONFIRM_FAILED };
   }
   if (result.status === 400) return { kind: "failed", message: tossFailMessage(result.code ?? null) };
-  if (result.status === 404) return { kind: "failed", message: customerMessageFor(result) ?? CONFIRM_FAILED };
+  if (result.status === 404) return { kind: "failed", message: NOT_FOUND };
   return { kind: "failed", message: CONFIRM_FAILED };
 }

@@ -3,7 +3,7 @@
 import type { PublicDeposit } from "@sitequote/shared";
 import { useState, useTransition } from "react";
 import { startDepositPayment } from "@/app/q/[token]/actions";
-import { depositLabel, PROCESSING_COPY, TEST_PAYMENT_NOTE } from "@/lib/deposit";
+import { depositLabel, PROCESSING_COPY, TEST_PAYMENT_NOTE, tossWindowMessage } from "@/lib/deposit";
 import { formatDateTime, formatWon } from "@/lib/format";
 import styles from "./DepositPanel.module.css";
 
@@ -34,9 +34,9 @@ export function DepositPanel({ token, deposit }: { token: string; deposit: Publi
           successUrl: `${base}/success`,
           failUrl: `${base}/fail`,
         });
-      } catch {
+      } catch (error) {
         // Closing the window without paying also lands here (or on the fail page): nothing was charged.
-        setMessage("결제창을 열지 못했습니다. 다시 시도해 주세요.");
+        setMessage(tossWindowMessage(error));
       }
     });
 

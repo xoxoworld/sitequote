@@ -50,3 +50,11 @@ it("another 400 says the payment failed", async () => {
     message: "결제하지 못했습니다. 다시 시도해 주세요.",
   });
 });
+
+it("a 404 says the payment was not found, not that the link is gone", async () => {
+  answer(() => Response.json({ message: "Not Found" }, { status: 404 }));
+  expect(await confirmDeposit(TOKEN, BODY)).toEqual({
+    kind: "failed",
+    message: "결제 정보를 찾지 못했습니다. 견적서로 돌아가 다시 시도해 주세요.",
+  });
+});

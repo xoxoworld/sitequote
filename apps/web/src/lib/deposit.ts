@@ -23,3 +23,12 @@ export function tossFailMessage(code: string | null): string {
     ? "결제를 취소했습니다."
     : "결제하지 못했습니다. 다시 시도해 주세요.";
 }
+
+/** What the customer reads when the Toss SDK threw: its `code` says cancelled or failed. */
+export function tossWindowMessage(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+      ? error.code
+      : null;
+  return code ? tossFailMessage(code) : "결제창을 열지 못했습니다. 다시 시도해 주세요.";
+}
