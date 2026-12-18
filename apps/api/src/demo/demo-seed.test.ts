@@ -2,7 +2,7 @@ import { computeTotals } from '@sitequote/shared';
 import { parseSnapshot } from '../documents/snapshot.js';
 import { deriveLinkToken, hashLinkToken } from '../links/link-token.js';
 import { DEMO_TENANT_ID } from './demo.js';
-import { demoSeed } from './demo-seed.js';
+import { demoSeed, withNumberOffset } from './demo-seed.js';
 
 const SECRET = 's'.repeat(32);
 /** 02:00 in Seoul on the 18th: the UTC date is still the 17th. */
@@ -145,5 +145,30 @@ describe('demoSeed', () => {
     const again = demoSeed(NOW, SECRET);
     expect(again.pendingVersionId).not.toBe(seed.pendingVersionId);
     expect(again.photos[0]!.id).not.toBe(seed.photos[0]!.id);
+  });
+});
+
+describe('withNumberOffset', () => {
+  const seed = demoSeed(NOW, SECRET);
+
+  it('numbers the seed quotes after the kept ones, snapshots and counter too', () => {
+    const moved = withNumberOffset(seed, 5);
+    expect(moved.quotes.map((q) => q.number)).toEqual(
+      [6, 7, 8, 9, 10, 11, 12].map(
+        (n) => `Q-2026-${String(n).padStart(4, '0')}`,
+      ),
+    );
+    for (const s of moved.snapshots) {
+      const quote = moved.quotes.find(
+        (q) =>
+          q.id === moved.versions.find((v) => v.id === s.versionId)!.quoteId,
+      )!;
+      expect(s.data.quoteNumber).toBe(quote.number);
+    }
+    expect(moved.counter).toEqual({ year: 2026, last: 12 });
+  });
+
+  it('an offset of 0 changes nothing', () => {
+    expect(withNumberOffset(seed, 0)).toEqual(seed);
   });
 });
