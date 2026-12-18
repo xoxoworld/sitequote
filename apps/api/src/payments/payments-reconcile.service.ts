@@ -20,6 +20,8 @@ const MINUTE = 60_000;
 const CONFIRMING_LOOKUP_AFTER_MS = 2 * MINUTE;
 /** Toss expires an authorised payment that is not approved in time; we close the order then. */
 const CONFIRMING_ABORT_AFTER_MS = 10 * MINUTE;
+/** A refund whose cancel had no answer this long is sent again (same key). */
+const REFUND_RETRY_AFTER_MS = 2 * MINUTE;
 /** An order nobody paid for this long is expired (when Toss has no payment for it). */
 const READY_EXPIRE_AFTER_MS = 30 * MINUTE;
 /** Rows per kind and run, so one run stays well inside its lock. */
@@ -154,7 +156,7 @@ export class PaymentsReconcileService {
     });
     for (const p of ready) await settle(p.orderId, () => this.ready(p, now));
     result.refunds += await this.duplicates();
-    // Task 6: `requested` refunds older than 2 minutes are re-sent here (same key) → refunds.
+    result.refunds += await this.requestedRefunds(now);
     if (Object.values(result).some((n) => n > 0))
       this.logger.log(
         `confirmed ${result.confirmed}, aborted ${result.aborted}, expired ${result.expired}, refunds ${result.refunds}`,
@@ -224,6 +226,35 @@ export class PaymentsReconcileService {
           return false;
         });
       if (resent) sent += 1;
+    }
+    return sent;
+  }
+
+  /**
+   * Staff refunds whose cancel had no answer: sent again with the same key, so Toss answers with
+   * its first answer (no second cancel). Returns how many were sent.
+   */
+  private async requestedRefunds(now: Date): Promise<number> {
+    const requested = await this.prisma.paymentRefund.findMany({
+      where: {
+        status: 'requested',
+        source: 'staff',
+        createdAt: { lte: ago(now, REFUND_RETRY_AFTER_MS) },
+      },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+      take: BATCH,
+    });
+    let sent = 0;
+    for (const r of requested) {
+      try {
+        await this.payments.retryRefund(r.id);
+        sent += 1;
+      } catch (err) {
+        this.logger.error(
+          `reconcile refund ${r.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
     return sent;
   }

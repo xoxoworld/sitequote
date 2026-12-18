@@ -161,25 +161,27 @@ export async function startFakeToss() {
     const idempotencyKey = req.headers['idempotency-key']?.toString() ?? null;
     calls.push({ method, path, idempotencyKey, body });
 
+    let lost = false;
     if (
       failure &&
       (!failure.pathIncludes || path.includes(failure.pathIncludes))
     ) {
       const { kind } = failure;
       failure = null;
-      if (kind === 'timeout') {
+      if (kind === 'lost') lost = true;
+      else if (kind === 'timeout') {
         timers.add(setTimeout(() => res.destroy(), TIMEOUT_MS));
         return;
-      }
-      if (kind === 'server')
+      } else if (kind === 'server')
         return json(res, 500, {
           code: 'FAILED_INTERNAL_SYSTEM_PROCESSING',
           message: 'internal error',
         });
-      return json(res, 400, {
-        code: 'REJECT_CARD_COMPANY',
-        message: '카드사에서 거절했습니다.',
-      });
+      else
+        return json(res, 400, {
+          code: 'REJECT_CARD_COMPANY',
+          message: '카드사에서 거절했습니다.',
+        });
     }
 
     const replayKey =
@@ -194,6 +196,8 @@ export async function startFakeToss() {
     const [status, payload] = result;
     const snapshot = JSON.parse(JSON.stringify(payload));
     if (replayKey) idempotent.set(replayKey, { status, body: snapshot });
+    // 'lost': Toss did the work and keeps its answer for the key, but the answer never arrives.
+    if (lost) return res.destroy();
     json(res, status, snapshot);
   });
   server.on('connection', (socket) => {

@@ -4,30 +4,47 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PaymentOrder, PublicDeposit } from '@sitequote/shared';
+import type {
+  DepositView,
+  PaymentOrder,
+  PublicDeposit,
+} from '@sitequote/shared';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AuditService } from '../audit/audit.service.js';
+import { AuditService, type AuditActor } from '../audit/audit.service.js';
+import { isUniqueViolation } from '../auth/auth.service.js';
+import type { Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
-import type { Payment } from '../generated/prisma/client.js';
+import type { Payment, PaymentRefund } from '../generated/prisma/client.js';
 import type { PaymentStatus } from '../generated/prisma/enums.js';
 import { PublicLinksService } from '../links/public-links.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { won } from '../quotes/quote-views.js';
 import {
   TenantDb,
   type TenantClient,
   type TenantTx,
 } from '../tenancy/tenant-db.js';
-import { depositAmount, newOrderId } from './payment-rules.js';
+import {
+  depositAmount,
+  newOrderId,
+  statusAfterRefunds,
+} from './payment-rules.js';
 import {
   OPEN_STATUSES,
   PAID_STATUSES,
   publicDeposit,
+  staffDeposit,
 } from './payment-views.js';
-import { TossClient, type TossPayment } from './toss.client.js';
+import {
+  TossClient,
+  type TossPayment,
+  type TossResult,
+} from './toss.client.js';
 
 /** How long a confirm waits for another request's confirm of the same order. */
 const WAIT_FOR_OTHER_MS = 5000;
@@ -39,7 +56,9 @@ export type PaymentRef = Pick<
   Payment,
   'id' | 'tenantId' | 'versionId' | 'orderId' | 'amount'
 >;
-export type TossVia = 'confirm' | 'webhook' | 'reconcile';
+export type TossVia = 'confirm' | 'webhook' | 'reconcile' | 'refund';
+/** A version in a staff route: the quote and its version number. */
+export type VersionRef = { quoteId: string; versionNo: number };
 /** What to do after the commit: whom to ring, and a duplicate payment to cancel at Toss. */
 export type Applied = {
   notify: string[];
@@ -61,14 +80,22 @@ const paymentError = (
   Exception:
     | typeof BadRequestException
     | typeof ConflictException
-    | typeof NotFoundException,
+    | typeof NotFoundException
+    | typeof UnprocessableEntityException,
   code: string,
   message: string,
 ) => new Exception({ code, message });
 
+const keyReused = () =>
+  paymentError(
+    ConflictException,
+    'IDEMPOTENCY_KEY_REUSED',
+    'This Idempotency-Key was used for another refund',
+  );
+
 /**
- * Deposit payments (stage 9): the customer's order and confirm, and the one mapping of a Toss
- * payment onto our row. Every state change is conditional on the current status, so retries,
+ * Deposit payments (stage 9): the customer's order and confirm, staff refunds, and the one
+ * mapping of a Toss payment onto our row. Every state change is conditional on the current status, so retries,
  * double clicks and racing requests land on one outcome.
  */
 @Injectable()
@@ -78,6 +105,7 @@ export class PaymentsService {
 
   constructor(
     config: ConfigService<Env, true>,
+    private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDb,
     private readonly links: PublicLinksService,
     private readonly toss: TossClient,
@@ -268,14 +296,339 @@ export class PaymentsService {
       case 'EXPIRED':
         return this.close(tx, current, 'expired', toss.status, via);
       case 'CANCELED':
-        if (current.lastError === DUPLICATE_PAYMENT)
-          return this.duplicateRefunded(tx, current, via);
-        // Refunds of a paid payment (`cancels`, incl. ones made at Toss): Task 6.
+      case 'PARTIAL_CANCELED':
+        return this.cancelled(tx, current, toss, via);
+      case 'WAITING_FOR_DEPOSIT':
+        // A virtual-account payment; only cards are offered, so this is not ours to settle.
+        this.logger.warn(
+          `${via} ${payment.orderId}: Toss reports ${toss.status}`,
+        );
         return NOTHING;
-      // PARTIAL_CANCELED (refunds of a paid payment): Task 6.
       default:
         return NOTHING;
     }
+  }
+
+  /**
+   * A staff refund of the version's paid deposit. The version lock queues it behind any other
+   * refund and Toss report, the balance is checked there, and one `requested` refund per payment
+   * means two refunds in flight can never be told apart. The Toss cancel goes out after that
+   * commit with the refund's key; `settled` is false while its outcome is unknown (the reconcile
+   * re-sends it). The same key again answers with that refund, whatever its body.
+   */
+  async refund(
+    user: Principal,
+    ref: VersionRef,
+    i: { amount: number; reason: string; idempotencyKey: string },
+  ): Promise<{ deposit: DepositView<Date>; settled: boolean }> {
+    if (!this.toss.enabled) throw new NotFoundException();
+    const db = this.tenantDb.for(user.tenantId);
+    let step;
+    try {
+      step = await db.$transaction(async (tx) => {
+        const version = await tx.quoteVersion.findFirst({
+          where: { quoteId: ref.quoteId, versionNo: ref.versionNo },
+          select: { id: true, status: true, total: true },
+        });
+        if (version?.status !== 'accepted') throw new NotFoundException();
+        await this.tenantDb.lockVersion(tx, version.id);
+        const payment = await tx.payment.findFirst({
+          where: { versionId: version.id, status: { in: PAID_STATUSES } },
+        });
+        if (!payment?.paymentKey) throw new NotFoundException();
+        const same = await tx.paymentRefund.findFirst({
+          where: { idempotencyKey: i.idempotencyKey },
+        });
+        if (same && same.paymentId !== payment.id) throw keyReused();
+        if (same) return { version, payment, refund: same, fresh: false };
+        const inFlight = await tx.paymentRefund.findFirst({
+          where: { paymentId: payment.id, status: 'requested' },
+          select: { id: true },
+        });
+        if (inFlight)
+          throw paymentError(
+            ConflictException,
+            'REFUND_IN_PROGRESS',
+            'Another refund is being processed',
+          );
+        if (BigInt(i.amount) > payment.amount - payment.refundedAmount)
+          throw paymentError(
+            UnprocessableEntityException,
+            'REFUND_TOO_LARGE',
+            'The refund is more than what is left of the deposit',
+          );
+        const refund = await tx.paymentRefund.create({
+          data: {
+            tenantId: user.tenantId,
+            paymentId: payment.id,
+            source: 'staff',
+            idempotencyKey: i.idempotencyKey,
+            amount: BigInt(i.amount),
+            reason: i.reason,
+            actorId: user.id,
+            status: 'requested',
+          },
+        });
+        await this.audit.record(
+          tx,
+          user,
+          'payment.refund_requested',
+          payment.id,
+          { orderId: payment.orderId, refundId: refund.id, amount: i.amount },
+        );
+        return { version, payment, refund, fresh: true };
+      });
+    } catch (err) {
+      // The key is taken in another company (the key index is global).
+      if (isUniqueViolation(err)) throw keyReused();
+      throw err;
+    }
+    if (step.fresh) await this.sendRefund(step.refund, step.payment, 'refund');
+    // Non-null: the version has a paid payment.
+    const deposit = (await staffDeposit(db, step.version))!;
+    const mine = deposit.refunds.find((r) => r.id === step.refund.id);
+    return { deposit, settled: mine?.status !== 'requested' };
+  }
+
+  /**
+   * Re-sends the cancel of a refund whose outcome is unknown, with the same key: Toss answers a
+   * repeat with its first answer, so this never cancels twice. Settled by that answer.
+   */
+  async retryRefund(refundId: string): Promise<void> {
+    const refund = await this.prisma.paymentRefund.findFirst({
+      where: { id: refundId, status: 'requested', source: 'staff' },
+      include: { payment: true },
+    });
+    if (!refund) return;
+    await this.sendRefund(refund, refund.payment, 'reconcile');
+  }
+
+  /**
+   * The cancel at Toss for one staff refund, and its outcome stored. After a settled outcome,
+   * Toss's current state is read once more: cancels made at Toss while this refund was in flight
+   * were left alone (they could not be told from ours) and are recorded now.
+   */
+  private async sendRefund(
+    refund: PaymentRefund,
+    payment: Payment,
+    via: TossVia,
+  ): Promise<void> {
+    const paymentKey = payment.paymentKey!;
+    const res = await this.toss.cancel(paymentKey, {
+      amount: won(refund.amount),
+      reason: refund.reason,
+      idempotencyKey: refund.idempotencyKey!,
+    });
+    if (
+      res.ok &&
+      (res.value.paymentKey !== paymentKey ||
+        res.value.orderId !== payment.orderId)
+    ) {
+      this.logger.error(`${via} ${payment.orderId} refund: another payment`);
+      return;
+    }
+    if (!res.ok && res.kind === 'unknown') {
+      this.logger.warn(
+        `${via} ${payment.orderId} refund unknown ${res.reason}`,
+      );
+      return;
+    }
+    const notify = await this.tenantDb
+      .for(payment.tenantId)
+      .$transaction((tx) => this.settleRefund(tx, payment, refund.id, res));
+    await this.publish(payment.tenantId, payment.versionId, notify);
+    const now = await this.toss.getPayment(paymentKey);
+    if (!now.ok) {
+      this.logger.warn(`${via} ${payment.orderId} refund: no lookup after`);
+      return;
+    }
+    await this.sync(payment, now.value, via).catch((err: Error) =>
+      this.logger.error(`${via} ${payment.orderId} failed: ${err.message}`),
+    );
+  }
+
+  /**
+   * Toss's answer to our cancel, onto the refund (still `requested`, under the version lock).
+   * Matched by the transaction Toss made for our key (the last cancel of its answer), never by
+   * amount. Returns whom to ring.
+   */
+  private async settleRefund(
+    tx: TenantTx,
+    payment: Payment,
+    refundId: string,
+    res: Exclude<TossResult<TossPayment>, { kind: 'unknown' }>,
+  ): Promise<string[]> {
+    await this.tenantDb.lockVersion(tx, payment.versionId);
+    const refund = await tx.paymentRefund.findFirst({
+      where: { id: refundId, status: 'requested' },
+    });
+    if (!refund) return [];
+    const actor: AuditActor = refund.actorId
+      ? { id: refund.actorId, tenantId: refund.tenantId }
+      : { id: null, tenantId: refund.tenantId };
+    const fail = async (code: string) => {
+      await tx.paymentRefund.updateMany({
+        where: { id: refund.id, status: 'requested' },
+        data: { status: 'failed', lastError: code },
+      });
+      await this.audit.record(tx, actor, 'payment.refund_failed', payment.id, {
+        orderId: payment.orderId,
+        refundId: refund.id,
+        code,
+      });
+      this.logger.warn(`refund ${payment.orderId} failed ${code}`);
+      return [];
+    };
+    if (!res.ok) return fail(res.code);
+    const ours = res.value.cancels?.at(-1);
+    if (!ours) {
+      this.logger.warn(`refund ${payment.orderId}: answer without a cancel`);
+      return [];
+    }
+    const taken = await tx.paymentRefund.findFirst({
+      where: { tossTransactionKey: ours.transactionKey },
+      select: { id: true },
+    });
+    if (taken) {
+      // Cannot happen while cancels found during a refund in flight wait for it; if it does,
+      // the money is already counted on that row.
+      this.logger.error(`refund ${payment.orderId}: transaction already held`);
+      return fail('DUPLICATE_TRANSACTION');
+    }
+    if (ours.cancelAmount !== won(refund.amount))
+      this.logger.error(
+        `refund ${payment.orderId}: Toss cancelled another amount`,
+      );
+    await tx.paymentRefund.updateMany({
+      where: { id: refund.id, status: 'requested' },
+      data: { status: 'done', tossTransactionKey: ours.transactionKey },
+    });
+    const status = await this.settleTotals(tx, payment.id);
+    await this.audit.record(tx, actor, 'payment.refunded', payment.id, {
+      orderId: payment.orderId,
+      refundId: refund.id,
+      amount: won(refund.amount),
+    });
+    this.logger.log(`refund ${payment.orderId} done → ${status}`);
+    return this.notifications.recordPayment(tx, {
+      tenantId: payment.tenantId,
+      versionId: payment.versionId,
+      kind: 'payment_refunded',
+      actorId: refund.actorId,
+    });
+  }
+
+  /**
+   * Toss reports cancels. Our cancel of a payment made twice is no refund. A payment we never
+   * saw paid (a confirm with no answer, then cancelled) is paid first by the normal rules; then
+   * the cancels not on any refund row are recorded as refunds made at Toss.
+   */
+  private async cancelled(
+    tx: TenantTx,
+    current: Payment,
+    toss: TossPayment,
+    via: TossVia,
+  ): Promise<Applied> {
+    if (
+      current.lastError === DUPLICATE_PAYMENT ||
+      current.lastError === DUPLICATE_REFUNDED
+    )
+      return current.lastError === DUPLICATE_PAYMENT &&
+        toss.status === 'CANCELED'
+        ? this.duplicateRefunded(tx, current, via)
+        : NOTHING;
+    let p = current;
+    let paid = NOTHING;
+    if (!PAID_STATUSES.includes(p.status)) {
+      paid = await this.markDone(tx, p, toss, via);
+      p = await tx.payment.findFirstOrThrow({ where: { id: p.id } });
+      if (!PAID_STATUSES.includes(p.status)) return paid;
+    }
+    const notify = await this.externalCancels(tx, p, toss, via);
+    return { ...paid, notify: [...new Set([...paid.notify, ...notify])] };
+  }
+
+  /**
+   * Each Toss cancel whose transaction is on no refund row is a refund made at Toss itself: a
+   * `done` refund with source `external`, audited and rung (no actor). While a staff refund is in
+   * flight they wait: one of them may be its cancel, whose answer has not come back yet.
+   */
+  private async externalCancels(
+    tx: TenantTx,
+    p: Payment,
+    toss: TossPayment,
+    via: TossVia,
+  ): Promise<string[]> {
+    const rows = await tx.paymentRefund.findMany({
+      where: { paymentId: p.id },
+      select: { status: true, tossTransactionKey: true },
+    });
+    const known = new Set(rows.map((r) => r.tossTransactionKey));
+    const fresh = (toss.cancels ?? []).filter(
+      (c) => !known.has(c.transactionKey) && c.cancelAmount > 0,
+    );
+    if (fresh.length === 0) return [];
+    if (rows.some((r) => r.status === 'requested')) {
+      this.logger.log(
+        `${via} ${p.orderId}: ${fresh.length} cancel(s) wait for the refund in flight`,
+      );
+      return [];
+    }
+    const actor = { id: null, tenantId: p.tenantId };
+    const notify = new Set<string>();
+    for (const c of fresh) {
+      const refund = await tx.paymentRefund.create({
+        data: {
+          tenantId: p.tenantId,
+          paymentId: p.id,
+          source: 'external',
+          amount: BigInt(c.cancelAmount),
+          reason: c.cancelReason,
+          status: 'done',
+          tossTransactionKey: c.transactionKey,
+        },
+      });
+      await this.audit.record(tx, actor, 'payment.reconciled', p.id, {
+        orderId: p.orderId,
+        refundId: refund.id,
+        amount: c.cancelAmount,
+        external: true,
+        via,
+      });
+      for (const id of await this.notifications.recordPayment(tx, {
+        tenantId: p.tenantId,
+        versionId: p.versionId,
+        kind: 'payment_refunded',
+        actorId: null,
+      }))
+        notify.add(id);
+    }
+    const status = await this.settleTotals(tx, p.id);
+    this.logger.log(
+      `${via} ${p.orderId}: ${fresh.length} cancel(s) made at Toss → ${status}`,
+    );
+    return [...notify];
+  }
+
+  /**
+   * The payment's refunded amount set to the sum of its `done` refunds, and its status from it,
+   * in the caller's transaction. Logs an error when refunds would exceed the payment.
+   */
+  private async settleTotals(tx: TenantTx, paymentId: string) {
+    const p = await tx.payment.findFirstOrThrow({ where: { id: paymentId } });
+    const { _sum } = await tx.paymentRefund.aggregate({
+      where: { paymentId, status: 'done' },
+      _sum: { amount: true },
+    });
+    const refunded = _sum.amount ?? 0n;
+    if (refunded > p.amount)
+      this.logger.error(`${p.orderId}: refunds exceed the payment`);
+    const status = statusAfterRefunds(p.amount, refunded);
+    await tx.payment.updateMany({
+      where: { id: p.id, status: { in: PAID_STATUSES } },
+      data: { refundedAmount: refunded, status },
+    });
+    return status;
   }
 
   /**

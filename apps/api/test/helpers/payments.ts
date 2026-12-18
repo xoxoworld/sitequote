@@ -60,8 +60,12 @@ export const confirmPayment = (server: App, token: string, body: object) =>
   request(server).post(`/v1/public/links/${token}/payment/confirm`).send(body);
 
 /** An accepted quote, its order and a Toss authorisation for it (not confirmed yet). */
-export async function authorised(server: App, fake: FakeToss) {
-  const company = await acceptedQuote(server);
+export async function authorised(
+  server: App,
+  fake: FakeToss,
+  opts: { items?: object[] } = {},
+) {
+  const company = await acceptedQuote(server, opts);
   const o = (await openOrder(server, company.token).expect(200)).body as {
     orderId: string;
     amount: number;

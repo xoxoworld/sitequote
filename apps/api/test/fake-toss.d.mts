@@ -30,8 +30,14 @@ export interface FakeToss {
   calls: FakeTossCall[];
   /** Authorises a payment (as the browser SDK would); returns its paymentKey. Not yet confirmed. */
   approve(orderId: string, amount: number): string;
-  /** The next request (whose path contains `pathIncludes`, when given) fails this way. */
-  failNext(kind: 'reject' | 'timeout' | 'server', pathIncludes?: string): void;
+  /**
+   * The next request (whose path contains `pathIncludes`, when given) fails this way. `lost`: Toss
+   * does the work and keeps its answer for the key, but the connection drops before the answer.
+   */
+  failNext(
+    kind: 'reject' | 'timeout' | 'server' | 'lost',
+    pathIncludes?: string,
+  ): void;
   /** A cancel made at Toss itself, with no API call. */
   cancelExternally(paymentKey: string, amount: number, reason: string): void;
 }

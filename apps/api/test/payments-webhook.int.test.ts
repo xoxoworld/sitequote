@@ -246,6 +246,18 @@ describe('Toss webhook', () => {
         })
       ).status,
     ).toBe('done');
+
+    // Toss reports A CANCELED: that cancel is ours, never a refund (made at Toss or otherwise).
+    fake.payments.get(a.paymentKey)!.status = 'CANCELED';
+    await hook(late).expect(200);
+    expect(await rowOf(a.orderId)).toMatchObject({
+      status: 'aborted',
+      lastError: 'DUPLICATE_REFUNDED',
+    });
+    expect(await prisma.paymentRefund.count()).toBe(0);
+    expect(
+      await prisma.notification.count({ where: { kind: 'payment_refunded' } }),
+    ).toBe(0);
   });
 
   it('a duplicate whose auto-refund failed is re-sent by the sweep with the same key, then left alone', async () => {
