@@ -8,16 +8,25 @@ const LINKS = [
   { href: "/requests", label: "견적 요청" },
   { href: "/quotes", label: "견적서" },
 ] as const;
+const OWNER_LINK = { href: "/settings/integrations", label: "연동" } as const;
 
-export function NavLinks() {
-  return <NavList pathname={usePathname()} />;
+/** Owners also see 연동 (partner keys, stage 7). */
+export function NavLinks({ isOwner = false }: { isOwner?: boolean }) {
+  return <NavList pathname={usePathname()} isOwner={isOwner} />;
 }
 
 /** The links without knowing the current page: what shows until the pathname is known. */
-export function NavList({ pathname }: { pathname: string | null }) {
+export function NavList({
+  pathname,
+  isOwner = false,
+}: {
+  pathname: string | null;
+  isOwner?: boolean;
+}) {
+  const links = isOwner ? [...LINKS, OWNER_LINK] : LINKS;
   return (
     <nav className={styles.nav} aria-label="주요 메뉴">
-      {LINKS.map((link) => (
+      {links.map((link) => (
         <Link
           key={link.href}
           href={link.href}

@@ -1,6 +1,7 @@
 import type { QuoteRequestView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { PartnerBadge } from "@/components/PartnerBadge";
 import { SubmitButton } from "@/components/SubmitButton";
 import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
@@ -26,7 +27,10 @@ async function RequestDetail({ params }: Pick<PageProps<"/requests/[id]">, "para
         <Link href="/requests">← 견적 요청</Link>
       </p>
       <div className={listStyles.head}>
-        <h1>{r.customerName}</h1>
+        <h1>
+          {r.customerName}
+          {r.source === "integration" && <PartnerBadge />}
+        </h1>
         {r.quoteId ? (
           <Link href={`/quotes/${r.quoteId}`} className="button">
             견적서 보기

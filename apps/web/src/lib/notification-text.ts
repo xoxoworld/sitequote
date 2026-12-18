@@ -24,9 +24,10 @@ export function notificationText(n: NotificationView): string {
   }
 }
 
-/** Where a notification leads: the quote, at that version. */
+/** Where a notification leads: the request a partner sent, or the quote at that version. */
 export function notificationHref(
-  n: Pick<NotificationView, "quoteId" | "versionNo">,
+  n: Pick<NotificationView, "quoteId" | "versionNo" | "requestId">,
 ): string {
+  if (n.requestId) return `/requests/${n.requestId}`;
   return `/quotes/${n.quoteId}?v=${n.versionNo}`;
 }

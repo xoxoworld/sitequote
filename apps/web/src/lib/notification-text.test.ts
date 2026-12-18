@@ -56,4 +56,10 @@ describe("notificationHref", () => {
   it("opens the quote at that version", () => {
     expect(notificationHref(n("submitted"))).toBe("/quotes/q1?v=2");
   });
+
+  it("opens the request a partner inquiry made", () => {
+    expect(
+      notificationHref({ quoteId: null, versionNo: null, requestId: "r1" }),
+    ).toBe("/requests/r1");
+  });
 });
