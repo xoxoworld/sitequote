@@ -45,12 +45,20 @@ export default async function globalSetup() {
     );
   }
 
+  const { key: integrationKey } = await call<{ key: string }>(
+    "POST",
+    "/integration-keys",
+    { name: "jayeon 홈페이지" },
+    owner.accessToken,
+  );
+
   const users: Users = {
     owner: email("owner"),
     manager: email("manager"),
     estimator: email("estimator"),
     estimatorToken: signedIn.estimator!.accessToken,
     managerToken: signedIn.manager!.accessToken,
+    integrationKey,
   };
   writeFileSync(USERS_FILE, JSON.stringify(users));
 }
