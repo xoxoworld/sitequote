@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CustomerDecision } from "@/components/CustomerDecision";
 import { CustomerProgress } from "@/components/CustomerProgress";
+import { DepositPanel } from "@/components/DepositPanel";
 import { ItemsTable } from "@/components/ItemsTable";
 import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { RefreshWhenAwake } from "@/components/waking/RefreshWhenAwake";
@@ -106,6 +107,8 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
       <div className={styles.sheet}>
         <ItemsTable version={quote} />
       </div>
+
+      {quote.payment && <DepositPanel token={token} deposit={quote.payment} />}
 
       {canDecide && <CustomerDecision token={token} />}
 

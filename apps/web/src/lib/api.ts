@@ -7,7 +7,9 @@ import { apiUrl } from "./server-env";
 import { ACCESS_COOKIE } from "./session";
 
 export type ApiResult<T> =
-  { ok: true; data: T } | { ok: false; status: number; message: string };
+  | { ok: true; data: T }
+  /** `code` is the body's machine code (payment errors carry one), when it has one. */
+  | { ok: false; status: number; message: string; code?: string };
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** How long one call may take. A sleeping server is waited for in the browser, not here. */
@@ -58,10 +60,12 @@ export function createApi(deps: {
     // The API's only empty answer is 204: anything else without JSON is the host's loading page.
     if (res.ok && res.status !== 204 && data === undefined) return UNREACHABLE;
     if (res.ok) return { ok: true, data: data as T };
-    const message = (data as { message?: unknown } | undefined)?.message;
+    const err = data as { message?: unknown; code?: unknown } | undefined;
+    const message = err?.message;
     return {
       ok: false,
       status: res.status,
+      ...(typeof err?.code === "string" ? { code: err.code } : {}),
       message: Array.isArray(message)
         ? String(message[0])
         : typeof message === "string"
