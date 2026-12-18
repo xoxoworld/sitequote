@@ -22,7 +22,9 @@ export type PaymentsApp = {
 };
 
 /** The app with payments on against a fake Toss (short Toss timeout, so timeouts are quick). */
-export async function startPaymentsApp(): Promise<PaymentsApp> {
+export async function startPaymentsApp(
+  env: Record<string, string> = {},
+): Promise<PaymentsApp> {
   const fake = await startFakeToss();
   const { app, restoreEnv } = await createTestApp({
     SIGNUP_ENABLED: 'true',
@@ -30,6 +32,7 @@ export async function startPaymentsApp(): Promise<PaymentsApp> {
     TOSS_SECRET_KEY: 'test_sk_x',
     TOSS_API_URL: fake.url,
     TOSS_TIMEOUT_MS: '500',
+    ...env,
   });
   const prisma = app.get(
     (await import('../../src/prisma/prisma.service.js')).PrismaService,
