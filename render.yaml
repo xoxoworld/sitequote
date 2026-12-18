@@ -42,3 +42,5 @@ services:
       - { key: S3_BUCKET, sync: false }
       - { key: S3_ACCESS_KEY_ID, sync: false }
       - { key: S3_SECRET_ACCESS_KEY, sync: false }
+      - { key: TOSS_CLIENT_KEY, sync: false } # Toss test keys only (test_ck_...); payments stay off without both
+      - { key: TOSS_SECRET_KEY, sync: false }

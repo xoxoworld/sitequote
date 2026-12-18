@@ -36,10 +36,13 @@ export function createApi(deps: {
     method: Method,
     path: string,
     body?: unknown,
+    extraHeaders?: Record<string, string>,
   ): Promise<ApiResult<T>> {
     const headers = new Headers(
       deps.forward ? await deps.forward() : undefined,
     );
+    for (const [name, value] of Object.entries(extraHeaders ?? {}))
+      headers.set(name, value);
     const token = await deps.token();
     if (token) headers.set("authorization", `Bearer ${token}`);
     if (body !== undefined) headers.set("content-type", "application/json");
@@ -83,13 +86,14 @@ export async function api<T>(
   method: Method,
   path: string,
   body?: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<ApiResult<T>> {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
   return createApi({
     baseUrl: apiUrl(),
     token: async () => token,
     forward: requestForwarding,
-  })<T>(method, path, body);
+  })<T>(method, path, body, extraHeaders);
 }
 
 /** Forwarding headers for the browser request being handled now. */

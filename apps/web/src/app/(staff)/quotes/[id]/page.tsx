@@ -1,6 +1,7 @@
 import type { QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { DepositStaffPanel } from "@/components/DepositStaffPanel";
 import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
 import { ItemsTable } from "@/components/ItemsTable";
@@ -110,6 +111,16 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
         </p>
       )}
       </UnsavedChangesProvider>
+
+      {version.status === "accepted" && version.deposit && (
+        <DepositStaffPanel
+          key={`${versionNo}-${version.deposit.refunds.length}-${version.deposit.status}`}
+          quoteId={id}
+          versionNo={versionNo}
+          deposit={version.deposit}
+          canRefund={version.allowedActions.includes("refund")}
+        />
+      )}
 
       {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
 

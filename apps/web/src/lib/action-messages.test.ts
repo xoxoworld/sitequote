@@ -7,6 +7,15 @@ import {
 } from "./action-messages";
 
 describe("messageFor", () => {
+  it("says the two refund refusals", () => {
+    expect(
+      messageFor({ ok: false, status: 422, message: "x", code: "REFUND_TOO_LARGE" }),
+    ).toBe("남은 금액보다 많이 환불할 수 없습니다.");
+    expect(
+      messageFor({ ok: false, status: 409, message: "x", code: "REFUND_IN_PROGRESS" }),
+    ).toBe("다른 환불을 처리하고 있습니다.");
+  });
+
   it("success has no message", () => {
     expect(messageFor({ ok: true, data: undefined })).toBeNull();
   });

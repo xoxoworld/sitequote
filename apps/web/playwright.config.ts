@@ -33,6 +33,15 @@ export default defineConfig({
   ],
   webServer: [
     {
+      // Stands in for the Toss API (payments need no network and no real keys).
+      command: "node apps/api/test/fake-toss.mjs",
+      cwd: "../..",
+      port: 4010,
+      env: { FAKE_TOSS_PORT: "4010" },
+      reuseExistingServer: !CI,
+      timeout: 30_000,
+    },
+    {
       command: "npm run start:prod -w apps/api",
       cwd: "../..",
       url: "http://localhost:4000/v1/health/ready",
@@ -48,6 +57,10 @@ export default defineConfig({
         MAIL_DRIVER: "log",
         // PDFs go to the local SeaweedFS (docker compose / the CI step) under their own prefix.
         STORAGE_PREFIX: "e2e/",
+        // Test keys against the fake Toss (it listens on 127.0.0.1 only).
+        TOSS_CLIENT_KEY: "test_ck_e2e",
+        TOSS_SECRET_KEY: "test_sk_e2e",
+        TOSS_API_URL: "http://127.0.0.1:4010",
       },
       reuseExistingServer: !CI,
       timeout: 60_000,
