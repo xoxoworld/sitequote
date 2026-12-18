@@ -53,7 +53,7 @@ export class TossClient implements OnModuleInit {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly keysAreSet: boolean;
-  private readonly enabled: boolean;
+  private readonly on: boolean;
 
   constructor(config: ConfigService<Env, true>) {
     const clientKey = config.get('TOSS_CLIENT_KEY', { infer: true });
@@ -61,14 +61,19 @@ export class TossClient implements OnModuleInit {
     this.baseUrl = config.get('TOSS_API_URL', { infer: true });
     this.timeoutMs = config.get('TOSS_TIMEOUT_MS', { infer: true });
     this.keysAreSet = !!clientKey && !!this.secretKey;
-    this.enabled = paymentsEnabled({
+    this.on = paymentsEnabled({
       TOSS_CLIENT_KEY: clientKey,
       TOSS_SECRET_KEY: this.secretKey,
     });
   }
 
+  /** Whether payments are on (a pair of Toss test keys): the one source for every module. */
+  get enabled(): boolean {
+    return this.on;
+  }
+
   onModuleInit(): void {
-    if (this.keysAreSet && !this.enabled)
+    if (this.keysAreSet && !this.on)
       this.logger.warn(
         'Toss keys are set but are not test keys; payments stay off',
       );

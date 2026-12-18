@@ -21,7 +21,7 @@ import {
   type TenantClient,
   type TenantTx,
 } from '../tenancy/tenant-db.js';
-import { depositAmount, newOrderId, paymentsEnabled } from './payment-rules.js';
+import { depositAmount, newOrderId } from './payment-rules.js';
 import {
   OPEN_STATUSES,
   PAID_STATUSES,
@@ -35,14 +35,27 @@ const POLL_MS = 100;
 
 type Link = { tenantId: string; versionId: string };
 /** What applyTossState needs of our row; it re-reads the rest under the version lock. */
-type PaymentRef = Pick<
+export type PaymentRef = Pick<
   Payment,
   'id' | 'tenantId' | 'versionId' | 'orderId' | 'amount'
 >;
 export type TossVia = 'confirm' | 'webhook' | 'reconcile';
-export type Applied = { notify: string[] };
+/** What to do after the commit: whom to ring, and a duplicate payment to cancel at Toss. */
+export type Applied = {
+  notify: string[];
+  refundDuplicate?: { paymentKey: string; amount: number };
+};
 
 const NOTHING: Applied = { notify: [] };
+
+/**
+ * `last_error` of a closed order that Toss approved anyway while another payment of the version
+ * was paid: its full cancel at Toss is owed (DUPLICATE_PAYMENT) or done (DUPLICATE_REFUNDED).
+ * Such a row never joins the one-paid index and never gets a refund row (it was never paid here).
+ */
+export const DUPLICATE_PAYMENT = 'DUPLICATE_PAYMENT';
+export const DUPLICATE_REFUNDED = 'DUPLICATE_REFUNDED';
+export const DUPLICATE_REFUND_REASON = '중복 결제 자동 환불';
 
 const paymentError = (
   Exception:
@@ -61,7 +74,6 @@ const paymentError = (
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger('Payments');
-  private readonly enabled: boolean;
   private readonly clientKey: string;
 
   constructor(
@@ -73,12 +85,7 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly bus: NotificationBus,
   ) {
-    const keys = {
-      TOSS_CLIENT_KEY: config.get('TOSS_CLIENT_KEY', { infer: true }),
-      TOSS_SECRET_KEY: config.get('TOSS_SECRET_KEY', { infer: true }),
-    };
-    this.enabled = paymentsEnabled(keys);
-    this.clientKey = keys.TOSS_CLIENT_KEY ?? '';
+    this.clientKey = config.get('TOSS_CLIENT_KEY', { infer: true }) ?? '';
   }
 
   /**
@@ -122,6 +129,13 @@ export class PaymentsService {
         );
       const amount = depositAmount(version.total);
       if (amount <= 0n) throw new NotFoundException();
+      // Reusing the open order renews its age, so the 30-minute sweep does not expire an order
+      // whose payment window has just been opened.
+      if (open)
+        await tx.payment.updateMany({
+          where: { id: open.id, status: 'ready' },
+          data: { updatedAt: new Date() },
+        });
       const order =
         open ??
         (await tx.payment.create({
@@ -189,10 +203,20 @@ export class PaymentsService {
       amount: won(payment.amount),
     });
     if (res.ok) {
-      const applied = await db.$transaction((tx) =>
-        this.applyTossState(tx, payment, res.value, 'confirm'),
+      await this.sync(payment, res.value, 'confirm');
+    } else if (res.kind === 'rejected' && res.code === 'NOT_FOUND_PAYMENT') {
+      // A paymentKey Toss does not know (made up, or another shop's): not this order's payment,
+      // so the order stays open for the real one.
+      await db.payment.updateMany({
+        where: { id: payment.id, status: 'confirming' },
+        data: { status: 'ready', confirmingSince: null },
+      });
+      this.logger.warn(`confirm ${payment.orderId} rejected ${res.code}`);
+      throw paymentError(
+        BadRequestException,
+        res.code,
+        'The payment was not approved',
       );
-      await this.publish(link.tenantId, payment.versionId, applied.notify);
     } else if (res.kind === 'rejected') {
       await db.payment.updateMany({
         where: { id: payment.id, status: 'confirming' },
@@ -243,10 +267,59 @@ export class PaymentsService {
         return this.close(tx, current, 'aborted', toss.status, via);
       case 'EXPIRED':
         return this.close(tx, current, 'expired', toss.status, via);
-      // CANCELED / PARTIAL_CANCELED and `cancels` (refunds, incl. ones made at Toss): Task 6.
+      case 'CANCELED':
+        if (current.lastError === DUPLICATE_PAYMENT)
+          return this.duplicateRefunded(tx, current, via);
+        // Refunds of a paid payment (`cancels`, incl. ones made at Toss): Task 6.
+        return NOTHING;
+      // PARTIAL_CANCELED (refunds of a paid payment): Task 6.
       default:
         return NOTHING;
     }
+  }
+
+  /**
+   * Applies a Toss payment in a transaction of its own and does what it leaves for after the
+   * commit (the bell, a duplicate's auto-refund). Returns whether a duplicate cancel was sent.
+   */
+  async sync(
+    payment: PaymentRef,
+    toss: TossPayment,
+    via: TossVia,
+  ): Promise<boolean> {
+    const applied = await this.tenantDb
+      .for(payment.tenantId)
+      .$transaction((tx) => this.applyTossState(tx, payment, toss, via));
+    await this.publish(payment.tenantId, payment.versionId, applied.notify);
+    if (!applied.refundDuplicate) return false;
+    await this.cancelDuplicate(payment, applied.refundDuplicate, via);
+    return true;
+  }
+
+  /**
+   * The full cancel at Toss of a payment made twice. The key is fixed per payment, so a re-send
+   * (next webhook or sweep while Toss still says DONE) gets Toss's first answer, never a second
+   * cancel. A failed or unknown cancel stays owed (DUPLICATE_PAYMENT) for the next sweep.
+   */
+  private async cancelDuplicate(
+    payment: PaymentRef,
+    dup: { paymentKey: string; amount: number },
+    via: TossVia,
+  ): Promise<void> {
+    const res = await this.toss.cancel(dup.paymentKey, {
+      amount: dup.amount,
+      reason: DUPLICATE_REFUND_REASON,
+      idempotencyKey: `dup-${dup.paymentKey}`,
+    });
+    if (!res.ok) {
+      this.logger.warn(
+        `${via} ${payment.orderId} duplicate cancel ${res.kind === 'rejected' ? `rejected ${res.code}` : `unknown ${res.reason}`}`,
+      );
+      return;
+    }
+    await this.tenantDb
+      .for(payment.tenantId)
+      .$transaction((tx) => this.applyTossState(tx, payment, res.value, via));
   }
 
   /** After commit: the bell of everyone notified. Never throws. */
@@ -286,8 +359,7 @@ export class PaymentsService {
       },
       select: { id: true },
     });
-    // A second payment for a paid version: Task 5 refunds it at Toss (`dup-<paymentKey>`).
-    if (otherPaid) return NOTHING;
+    if (otherPaid) return this.markDuplicate(tx, p, toss, via);
     if (p.status === 'aborted' || p.status === 'expired')
       await tx.payment.updateMany({
         where: { versionId: p.versionId, id: { not: p.id }, status: 'ready' },
@@ -325,6 +397,70 @@ export class PaymentsService {
       actorId: null,
     });
     return { notify };
+  }
+
+  /**
+   * Toss approved a payment of a version that is already paid (a late DONE of an order we had
+   * closed, or a confirm that lost a race with one). The row stays out of the one-paid index:
+   * closed (`aborted`, or `expired` as it was), with the paymentKey and its cancel owed. Every
+   * DONE seen again asks for the cancel again (same key at Toss).
+   */
+  private async markDuplicate(
+    tx: TenantTx,
+    p: Payment,
+    toss: TossPayment,
+    via: TossVia,
+  ): Promise<Applied> {
+    const to = OPEN_STATUSES.includes(p.status) ? 'aborted' : p.status;
+    const { count } = await tx.payment.updateMany({
+      where: { id: p.id, status: p.status },
+      data: {
+        status: to,
+        paymentKey: toss.paymentKey,
+        lastError: DUPLICATE_PAYMENT,
+      },
+    });
+    if (count === 0) return NOTHING;
+    if (!p.paymentKey) {
+      await this.audit.record(
+        tx,
+        { id: null, tenantId: p.tenantId },
+        'payment.reconciled',
+        p.id,
+        { orderId: p.orderId, from: p.status, to, via, duplicate: true },
+      );
+      this.logger.warn(`${via} ${p.orderId} paid twice: auto-refund`);
+    }
+    return {
+      notify: [],
+      refundDuplicate: {
+        paymentKey: toss.paymentKey,
+        amount: toss.totalAmount,
+      },
+    };
+  }
+
+  /** Toss reports the duplicate cancelled: nothing is owed any more. */
+  private async duplicateRefunded(
+    tx: TenantTx,
+    p: Payment,
+    via: TossVia,
+  ): Promise<Applied> {
+    const { count } = await tx.payment.updateMany({
+      where: { id: p.id, lastError: DUPLICATE_PAYMENT },
+      data: { lastError: DUPLICATE_REFUNDED },
+    });
+    if (count > 0) {
+      await this.audit.record(
+        tx,
+        { id: null, tenantId: p.tenantId },
+        'payment.reconciled',
+        p.id,
+        { orderId: p.orderId, duplicate: 'refunded', via },
+      );
+      this.logger.log(`${via} ${p.orderId} duplicate refunded`);
+    }
+    return NOTHING;
   }
 
   /** Toss closed the payment without approving it; only an open order follows. */
@@ -400,7 +536,7 @@ export class PaymentsService {
 
   /** The link, when payments are on and its version is accepted; 404 otherwise. */
   private async acceptedLink(token: string): Promise<Link> {
-    if (!this.enabled) throw new NotFoundException();
+    if (!this.toss.enabled) throw new NotFoundException();
     const link = await this.links.resolve(token);
     const version = await this.tenantDb
       .for(link.tenantId)

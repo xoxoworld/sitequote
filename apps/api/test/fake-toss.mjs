@@ -51,8 +51,8 @@ export async function startFakeToss() {
       });
       return paymentKey;
     },
-    failNext(kind) {
-      failure = kind;
+    failNext(kind, pathIncludes) {
+      failure = { kind, pathIncludes };
     },
     cancelExternally(paymentKey, amount, reason) {
       const payment = payments.get(paymentKey);
@@ -161,8 +161,11 @@ export async function startFakeToss() {
     const idempotencyKey = req.headers['idempotency-key']?.toString() ?? null;
     calls.push({ method, path, idempotencyKey, body });
 
-    if (failure) {
-      const kind = failure;
+    if (
+      failure &&
+      (!failure.pathIncludes || path.includes(failure.pathIncludes))
+    ) {
+      const { kind } = failure;
       failure = null;
       if (kind === 'timeout') {
         timers.add(setTimeout(() => res.destroy(), TIMEOUT_MS));

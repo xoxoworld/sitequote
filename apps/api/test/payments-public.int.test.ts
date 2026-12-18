@@ -8,67 +8,40 @@ import type { TossPayment } from '../src/payments/toss.client.js';
 import { createTestApp } from './helpers/app.js';
 import { bearer } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
+import {
+  authorised as authorisedPayment,
+  confirmPayment,
+  DEPOSIT,
+  openOrder,
+  startPaymentsApp,
+  type PaymentsApp,
+} from './helpers/payments.js';
 import { acceptedQuote, sentQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
-import { startFakeToss, type FakeToss } from './fake-toss.mjs';
-
-// ITEMS total: (1,200,000 + 12.5 × 45,000) × 1.1 = 1,938,750 → deposit 193,875.
-const DEPOSIT = 193_875;
+import type { FakeToss } from './fake-toss.mjs';
 
 describe('customer deposit payment', () => {
+  let t: PaymentsApp;
   let fake: FakeToss;
   let app: INestApplication;
-  let restoreEnv: () => void;
   let prisma: PrismaService;
   let server: App;
 
   const view = (token: string) =>
     request(server).get(`/v1/public/links/${token}`);
-  const order = (token: string) =>
-    request(server).post(`/v1/public/links/${token}/payment`);
+  const order = (token: string) => openOrder(server, token);
   const confirm = (token: string, body: object) =>
-    request(server)
-      .post(`/v1/public/links/${token}/payment/confirm`)
-      .send(body);
+    confirmPayment(server, token, body);
   const confirmCalls = () =>
     fake.calls.filter((c) => c.path === '/v1/payments/confirm');
-
-  /** An accepted quote, its order and a Toss authorisation for it. */
-  async function authorised() {
-    const company = await acceptedQuote(server);
-    const o = (await order(company.token).expect(200)).body as {
-      orderId: string;
-      amount: number;
-    };
-    const paymentKey = fake.approve(o.orderId, o.amount);
-    return { ...company, orderId: o.orderId, paymentKey };
-  }
+  const authorised = () => authorisedPayment(server, fake);
 
   beforeAll(async () => {
-    fake = await startFakeToss();
-    ({ app, restoreEnv } = await createTestApp({
-      SIGNUP_ENABLED: 'true',
-      TOSS_CLIENT_KEY: 'test_ck_x',
-      TOSS_SECRET_KEY: 'test_sk_x',
-      TOSS_API_URL: fake.url,
-      TOSS_TIMEOUT_MS: '500',
-    }));
-    server = app.getHttpServer();
-    prisma = app.get(
-      (await import('../src/prisma/prisma.service.js')).PrismaService,
-    );
+    t = await startPaymentsApp();
+    ({ fake, app, prisma, server } = t);
   });
-  afterAll(async () => {
-    await app.close();
-    restoreEnv();
-    await fake.close();
-  });
-  beforeEach(async () => {
-    await resetDb();
-    resetThrottle(app);
-    fake.calls.length = 0;
-    fake.payments.clear();
-  });
+  afterAll(() => t.close());
+  beforeEach(() => t.reset());
 
   it('shows no payment before acceptance and the unpaid deposit after', async () => {
     const sent = await sentQuote(server);
@@ -195,6 +168,24 @@ describe('customer deposit payment', () => {
     expect((await view(token).expect(200)).body.payment.status).toBe('unpaid');
     const next = (await order(token).expect(200)).body;
     expect(next.orderId).not.toBe(orderId);
+  });
+
+  it('a paymentKey Toss does not know is 400 NOT_FOUND_PAYMENT and leaves the order open', async () => {
+    const { token, orderId } = await authorised();
+    const res = await confirm(token, {
+      paymentKey: 'pk_made_up',
+      orderId,
+      amount: DEPOSIT,
+    }).expect(400);
+    expect(res.body.code).toBe('NOT_FOUND_PAYMENT');
+    expect(
+      await prisma.payment.findUniqueOrThrow({ where: { orderId } }),
+    ).toMatchObject({
+      status: 'ready',
+      confirmingSince: null,
+      lastError: null,
+    });
+    expect((await order(token).expect(200)).body.orderId).toBe(orderId);
   });
 
   it('an unknown outcome (timeout) is 202 processing and blocks a new order', async () => {
