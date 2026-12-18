@@ -13,6 +13,8 @@ export type Users = {
   estimator: string;
   estimatorToken: string;
   managerToken: string;
+  /** The company's integration key, made by the owner (stage 7). */
+  integrationKey: string;
 };
 
 export function users(): Users {
@@ -155,4 +157,28 @@ export async function acceptedQuote(
   const token = link.split("/").at(-1)!;
   await call("POST", `/public/links/${token}/accept`);
   return { quoteId, link, token };
+}
+
+/** A partner inquiry, as the jayeon homepage sends it; returns the new request's id. */
+export async function inboundInquiry(
+  name: string,
+  idempotencyKey: string = crypto.randomUUID(),
+): Promise<string> {
+  const res = await fetch(`${API}/integrations/inquiries`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${users().integrationKey}`,
+      "idempotency-key": idempotencyKey,
+    },
+    body: JSON.stringify({
+      name,
+      phone: "010-1234-5678",
+      category: "주거",
+      region: "경기 화성시",
+      description: "30평 아파트 욕실 두 곳 리모델링 상담 부탁드립니다.",
+    }),
+  });
+  if (res.status !== 201) throw new Error(`inquiry → ${res.status} ${await res.text()}`);
+  return ((await res.json()) as { id: string }).id;
 }

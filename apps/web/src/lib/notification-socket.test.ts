@@ -146,10 +146,14 @@ describe("connectNotifications", () => {
     expect(calls.connection.mock.calls).toEqual([[true], [false], [true]]);
   });
 
-  it("passes the quote id of each notification", () => {
+  it("passes what each notification is about: a quote or a request", () => {
     const { fake, calls } = setup([]);
     fake.emit("notification", { quoteId: "q1" });
-    expect(calls.notification).toHaveBeenCalledWith("q1");
+    fake.emit("notification", { requestId: "r1" });
+    expect(calls.notification.mock.calls).toEqual([
+      [{ quoteId: "q1" }],
+      [{ requestId: "r1" }],
+    ]);
   });
 
   it("a tab hidden for five minutes closes the socket, so the free server can sleep; showing it joins again", () => {

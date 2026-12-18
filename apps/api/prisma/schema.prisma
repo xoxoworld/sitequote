@@ -31,6 +31,7 @@ model Tenant {
   progressSteps       ProgressStep[]
   stepPhotos          StepPhoto[]
   demoState           DemoState?
+  integrationKeys     IntegrationKey[]
 
   @@map("tenants")
 }
@@ -65,6 +66,7 @@ model User {
   notificationsBy  Notification[]    @relation("NotificationActor")
   stepsUpdated     ProgressStep[]
   stepPhotos       StepPhoto[]
+  integrationKeys  IntegrationKey[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -147,14 +149,18 @@ model QuoteRequest {
   category      String
   description   String
   source        QuoteRequestSource @default(staff)
+  /// The partner's Idempotency-Key for integration requests; null for staff ones.
+  externalKey   String?            @map("external_key")
   createdById   String?            @map("created_by_id") @db.Uuid
   createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  createdBy User?  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  quote     Quote?
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy     User?          @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  quote         Quote?
+  notifications Notification[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, externalKey])
   @@index([tenantId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("quote_requests")
 }
@@ -323,6 +329,8 @@ enum NotificationKind {
   customer_requested_changes
   customer_declined
   expiring_soon
+  /// A partner site sent a quote request (stage 7).
+  request_received
 
   @@map("notification_kind")
 }
@@ -333,7 +341,9 @@ model Notification {
   tenantId    String           @map("tenant_id") @db.Uuid
   recipientId String           @map("recipient_id") @db.Uuid
   kind        NotificationKind
-  versionId   String           @map("version_id") @db.Uuid
+  /// Exactly one of versionId and requestId is set (a check constraint in SQL).
+  versionId   String?          @map("version_id") @db.Uuid
+  requestId   String?          @map("request_id") @db.Uuid
   /// Null when the customer or the server acted.
   actorId     String?          @map("actor_id") @db.Uuid
   /// Names a notice that must exist once per recipient (the expiry reminder); null otherwise.
@@ -341,10 +351,11 @@ model Notification {
   readAt      DateTime?        @map("read_at") @db.Timestamptz
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  recipient User         @relation("NotificationRecipient", fields: [tenantId, recipientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  actor     User?        @relation("NotificationActor", fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  version   QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  recipient User          @relation("NotificationRecipient", fields: [tenantId, recipientId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  actor     User?         @relation("NotificationActor", fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  version   QuoteVersion? @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  request   QuoteRequest? @relation(fields: [tenantId, requestId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([tenantId, id])
   @@unique([tenantId, recipientId, dedupeKey])
@@ -485,4 +496,26 @@ model DemoState {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
   @@map("demo_states")
+}
+
+/// A partner site's key (stage 7). Only the SHA-256 of the key is kept; the key is shown once.
+model IntegrationKey {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        String
+  /// The key's first 8 characters, to tell keys apart on screen.
+  prefix      String
+  hash        String    @unique
+  /// Null when the one-off script made it.
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  createdBy User?  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("integration_keys")
 }

@@ -14,11 +14,25 @@ import { DEMO_COMPANY_NAME, DEMO_TENANT_ID, DEMO_USER_IDS } from './demo.js';
 import {
   DEMO_SAMPLES,
   demoSeed,
+  withNumberOffset,
   type DemoPhoto,
   type DemoSample,
   type DemoSeed,
 } from './demo-seed.js';
 import { needsReset } from './reset-time.js';
+import { formatQuoteNumber } from '../quotes/quote-number.js';
+
+const KEEP_PARTNER_REQUESTS_MS = 7 * 86_400_000;
+
+/** Staff requests, and partner requests older than 7 days. */
+function removableRequests(now: Date): Prisma.QuoteRequestWhereInput {
+  return {
+    OR: [
+      { source: 'staff' },
+      { createdAt: { lt: new Date(now.getTime() - KEEP_PARTNER_REQUESTS_MS) } },
+    ],
+  };
+}
 
 /** Any fixed number: names the reset among Postgres advisory locks. */
 const RESET_LOCK = 8_020_401;
@@ -70,9 +84,10 @@ export class DemoResetService {
         const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
           SELECT pg_try_advisory_xact_lock(${RESET_LOCK}) AS locked`;
         if (!lock?.locked || !(await this.isDue(tx, now))) return false;
-        await this.deleteData(tx);
+        await this.deleteData(tx, now);
         await this.writeAccounts(tx, passwordHash);
-        await this.writeSeed(tx, seed);
+        const kept = await this.keptQuoteMax(tx, seed.counter.year);
+        await this.writeSeed(tx, withNumberOffset(seed, kept));
         const state = {
           resetAt: now,
           pendingVersionId: seed.pendingVersionId,
@@ -171,15 +186,36 @@ export class DemoResetService {
     );
   }
 
-  /** Everything visitors can make. Deleting a quote takes its versions and all below them. */
-  private async deleteData(tx: Prisma.TransactionClient): Promise<void> {
+  /**
+   * Everything visitors can make. Deleting a quote takes its versions and all below them.
+   * Requests partner sites sent (stage 7) stay with their quotes for 7 days.
+   */
+  private async deleteData(
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<void> {
     const where = { tenantId: DEMO_TENANT_ID };
+    const removable = removableRequests(now);
     await tx.notification.deleteMany({ where });
-    await tx.quote.deleteMany({ where });
-    await tx.quoteRequest.deleteMany({ where });
+    await tx.quote.deleteMany({ where: { ...where, request: removable } });
+    await tx.quoteRequest.deleteMany({ where: { ...where, ...removable } });
     await tx.quoteNumberCounter.deleteMany({ where });
     await tx.invitation.deleteMany({ where });
     await tx.auditLog.deleteMany({ where });
+  }
+
+  /** The highest sequence among the demo quotes left after deleteData, in the seed's year. */
+  private async keptQuoteMax(
+    tx: Prisma.TransactionClient,
+    year: number,
+  ): Promise<number> {
+    const prefix = formatQuoteNumber(year, 0).slice(0, -4);
+    const last = await tx.quote.findFirst({
+      where: { tenantId: DEMO_TENANT_ID, number: { startsWith: prefix } },
+      orderBy: { number: 'desc' },
+      select: { number: true },
+    });
+    return last ? Number(last.number.slice(-4)) : 0;
   }
 
   /** The company and its accounts keep their ids, so signed-in visitors stay signed in. */

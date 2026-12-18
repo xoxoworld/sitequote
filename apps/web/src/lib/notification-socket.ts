@@ -28,6 +28,8 @@ export type Tab = {
  * closes once the tab has been hidden for a while and opens again when the tab is shown.
  * Returns a function that closes it for good.
  */
+export type NotificationAbout = { quoteId?: string; requestId?: string };
+
 export function connectNotifications(o: {
   url: string;
   fetchTicket: () => Promise<string | null>;
@@ -35,7 +37,8 @@ export function connectNotifications(o: {
   /** The page's document. */
   tab: Tab;
   onReady: () => void;
-  onNotification: (quoteId: string) => void;
+  /** What the notice is about: a quote, or a partner inquiry's request (stage 7). */
+  onNotification: (about: NotificationAbout) => void;
   onConnectionChange: (connected: boolean) => void;
 }): () => void {
   let stopped = false;
@@ -59,8 +62,8 @@ export function connectNotifications(o: {
     o.onConnectionChange(true);
     o.onReady();
   });
-  socket.on("notification", ({ quoteId }: { quoteId: string }) =>
-    o.onNotification(quoteId),
+  socket.on("notification", (about: NotificationAbout) =>
+    o.onNotification(about),
   );
   // The server closed it (a refused ticket, or the periodic re-check): come back later.
   // Other reasons are socket.io's own reconnection to handle.

@@ -1,0 +1,35 @@
+.create {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.created {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+}
+
+.created p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.key {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+}
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

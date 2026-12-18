@@ -19,7 +19,7 @@ export default function StaffLayout({ children }: LayoutProps<"/">) {
             <Company />
           </Suspense>
           <Suspense fallback={<NavList pathname={null} />}>
-            <NavLinks />
+            <Nav />
           </Suspense>
           <Suspense fallback={null}>
             <Bell />
@@ -37,6 +37,11 @@ export default function StaffLayout({ children }: LayoutProps<"/">) {
 async function Company() {
   const me = await getMe();
   return <span className={headerStyles.company}>{me.company.name}</span>;
+}
+
+async function Nav() {
+  const me = await getMe();
+  return <NavLinks isOwner={me.role === "owner"} />;
 }
 
 async function User() {

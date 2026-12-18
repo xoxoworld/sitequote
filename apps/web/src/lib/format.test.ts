@@ -17,6 +17,9 @@ describe("formatPhone", () => {
     ["021234567", "02-123-4567"],
     ["0311234567", "031-123-4567"],
     ["12", "12"],
+    // Masked numbers of partner inquiries in the demo (stage 7).
+    ["010****5678", "010-****-5678"],
+    ["021***5678", "02-1***-5678"],
   ])("%s → %s", (digits, s) => {
     expect(formatPhone(digits)).toBe(s);
   });

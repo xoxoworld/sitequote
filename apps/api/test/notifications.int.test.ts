@@ -5,6 +5,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { createTestApp } from './helpers/app.js';
 import { bearer, signUp } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
+import { companyId, keyFor, sendInquiry } from './helpers/integration.js';
 import {
   createQuote,
   inDays,
@@ -160,6 +161,7 @@ describe('notifications', () => {
             quoteId,
             quoteNumber: quote.number,
             versionNo: 1,
+            requestId: null,
             customerName: quote.request.customerName,
             actorName: managerRow.name,
             createdAt: expect.any(String),
@@ -168,6 +170,48 @@ describe('notifications', () => {
         ],
         nextCursor: null,
       });
+    });
+
+    it('a partner inquiry notifies everyone in that company, and lists next to quote notices', async () => {
+      const { owner, manager, estimator } = await readyToSend(server);
+      const other = await signUp(server);
+      const tenantId = await companyId(server, owner.accessToken);
+      const requestId = await sendInquiry(server, await keyFor(app, tenantId));
+
+      const received = await rows('request_received');
+      expect(received.map((r) => r.recipientId).sort()).toEqual(
+        [owner.id, manager.id, estimator.id].sort(),
+      );
+      expect(
+        received.every(
+          (r) =>
+            r.requestId === requestId &&
+            r.versionId === null &&
+            r.actorId === null &&
+            r.readAt === null,
+        ),
+      ).toBe(true);
+
+      const items = (await list(estimator.accessToken).expect(200)).body.items;
+      expect(items.map((n: { kind: string }) => n.kind)).toEqual([
+        'request_received',
+        'approved',
+      ]);
+      expect(items[0]).toEqual({
+        id: expect.any(String),
+        kind: 'request_received',
+        quoteId: null,
+        quoteNumber: null,
+        versionNo: null,
+        requestId,
+        customerName: '홍길동',
+        actorName: null,
+        createdAt: expect.any(String),
+        readAt: null,
+      });
+      expect((await list(other.accessToken).expect(200)).body.items).toEqual(
+        [],
+      );
     });
 
     it('the unread count drops after reading one and after read-all', async () => {

@@ -68,9 +68,15 @@ export function NotificationBell({
         tab: document,
         // Anything sent while the socket was down is only in the database: count again.
         onReady: () => void reload(),
-        onNotification: (quoteId) => {
+        onNotification: ({ quoteId, requestId }) => {
           void reload();
-          if (live.current.pathname === `/quotes/${quoteId}`) router.refresh();
+          const here = live.current.pathname;
+          // The page showing what changed: the quote, or the request list a partner added to.
+          if (
+            (quoteId && here === `/quotes/${quoteId}`) ||
+            (requestId && here === "/requests")
+          )
+            router.refresh();
         },
         onConnectionChange: setConnected,
       }),

@@ -11,6 +11,7 @@ import type { StorageService } from '../src/storage/storage.service.js';
 import { createTestApp } from './helpers/app.js';
 import { bearer, signIn } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
+import { keyFor, sendInquiry } from './helpers/integration.js';
 import { demoTokens } from './helpers/demo.js';
 import { acceptedQuote, createQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
@@ -235,6 +236,93 @@ describe('demo reset', () => {
     const id = await createQuote(server, t.estimator);
     const quote = await prisma.quote.findUniqueOrThrow({ where: { id } });
     expect(quote.number).toMatch(/-0008$/);
+  });
+
+  describe('partner inquiries', () => {
+    const DAY = 24 * HOUR;
+    const inquiryWithQuote = async () => {
+      const key = await keyFor(app, DEMO_TENANT_ID);
+      const requestId = await sendInquiry(server, key);
+      const t = await demoTokens(server);
+      const res = await request(server)
+        .post(`/v1/quote-requests/${requestId}/quote`)
+        .set(bearer(t.estimator))
+        .expect(201);
+      return { requestId, quoteId: res.body.id as string };
+    };
+
+    it('stay through the reset for 7 days, with their quotes, and numbers do not collide', async () => {
+      await demo.resetIfDue(NOW);
+      const kept = await inquiryWithQuote();
+      const old = await inquiryWithQuote();
+      await prisma.quoteRequest.update({
+        where: { id: old.requestId },
+        data: { createdAt: new Date(NOW.getTime() - 8 * DAY) },
+      });
+
+      expect(await demo.resetIfDue(TOMORROW)).toBe(true);
+      const left = await prisma.quoteRequest.findMany({
+        where: { tenantId: DEMO_TENANT_ID, source: 'integration' },
+      });
+      expect(left.map((r) => r.id)).toEqual([kept.requestId]);
+      expect(
+        await prisma.quote.findUnique({ where: { id: kept.quoteId } }),
+      ).not.toBeNull();
+      expect(
+        await prisma.quote.findUnique({ where: { id: old.quoteId } }),
+      ).toBeNull();
+      expect(
+        await prisma.quoteRequest.count({
+          where: { tenantId: DEMO_TENANT_ID, source: 'staff' },
+        }),
+      ).toBe(7);
+
+      const t = await demoTokens(server);
+      const id = await createQuote(server, t.estimator);
+      const numbers = (
+        await prisma.quote.findMany({ where: { tenantId: DEMO_TENANT_ID } })
+      ).map((q) => q.number);
+      expect(new Set(numbers).size).toBe(numbers.length);
+      expect(
+        (await prisma.quote.findUniqueOrThrow({ where: { id } })).number,
+      ).toMatch(/-0016$/);
+    });
+
+    it('a kept quote holding 0001 of the year pushes the seed numbers after it', async () => {
+      await demo.resetIfDue(NOW);
+      const kept = await inquiryWithQuote();
+      const first = (
+        await prisma.quote.findUniqueOrThrow({ where: { id: kept.quoteId } })
+      ).number.replace(/-\d{4}$/, '-0001');
+      await prisma.notification.deleteMany({
+        where: { tenantId: DEMO_TENANT_ID },
+      });
+      await prisma.quote.deleteMany({
+        where: { tenantId: DEMO_TENANT_ID, request: { source: 'staff' } },
+      });
+      await prisma.quote.update({
+        where: { id: kept.quoteId },
+        data: { number: first },
+      });
+
+      expect(await demo.resetIfDue(TOMORROW)).toBe(true);
+      const numbers = (
+        await prisma.quote.findMany({
+          where: { tenantId: DEMO_TENANT_ID },
+          orderBy: { number: 'asc' },
+        })
+      ).map((q) => q.number.slice(-4));
+      expect(numbers).toEqual([
+        '0001',
+        '0002',
+        '0003',
+        '0004',
+        '0005',
+        '0006',
+        '0007',
+        '0008',
+      ]);
+    });
   });
 
   describe('cleanFiles', () => {

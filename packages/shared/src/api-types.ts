@@ -31,13 +31,7 @@ export type QuoteRequestView<D = string> = {
 
 /** What the caller may do with a version; the screen shows exactly these. */
 export type VersionAction =
-  | "edit"
-  | "submit"
-  | "approve"
-  | "reject"
-  | "send"
-  | "withdraw"
-  | "resend";
+  "edit" | "submit" | "approve" | "reject" | "send" | "withdraw" | "resend";
 
 export type VersionSummary<D = string> = {
   versionNo: number;
@@ -164,14 +158,17 @@ export type NotificationKind =
   | "customer_accepted"
   | "customer_requested_changes"
   | "customer_declined"
-  | "expiring_soon";
+  | "expiring_soon"
+  | "request_received";
 
 export type NotificationView<D = string> = {
   id: string;
   kind: NotificationKind;
-  quoteId: string;
-  quoteNumber: string;
-  versionNo: number;
+  /** The quote fields are null for request_received, which names a request instead. */
+  quoteId: string | null;
+  quoteNumber: string | null;
+  versionNo: number | null;
+  requestId: string | null;
   customerName: string;
   /** The staff member who acted; null for the customer or the server. */
   actorName: string | null;
@@ -256,4 +253,20 @@ export type PatchStepBody = {
   /** Only while the resulting status is in_progress. */
   percent?: number;
   memo?: string | null;
+};
+
+/** A partner site's key as the owner sees it; the key itself only on creation (stage 7). */
+export type IntegrationKeyView<D = string> = {
+  id: string;
+  name: string;
+  /** The key's first 8 characters. */
+  prefix: string;
+  createdAt: D;
+  lastUsedAt: D | null;
+  revokedAt: D | null;
+};
+
+/** Returned once, when the key is made. */
+export type CreatedIntegrationKey<D = string> = IntegrationKeyView<D> & {
+  key: string;
 };

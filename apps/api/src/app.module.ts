@@ -1,10 +1,21 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule, minutes } from '@nestjs/throttler';
+import {
+  ThrottlerModule,
+  hours,
+  minutes,
+} from '@nestjs/throttler';
+import { AppThrottlerGuard } from './throttle.guard.js';
 import { AuditModule } from './audit/audit.module.js';
 import { clientIp } from './common/client-ip.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
+import { IntegrationsModule } from './integrations/integrations.module.js';
+import {
+  bearerKey,
+  isIntegrationRequest,
+} from './integrations/integration-key.guard.js';
+import { hashIntegrationKey } from './integrations/integration-key.js';
 import { accountEmail } from './auth/account-email.js';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
@@ -66,10 +77,23 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
               limit: 5,
               skipIf: (context) => {
                 const email = accountEmail(context.switchToHttp().getRequest());
-                return !email || isDemoEmail(email);
+                return (
+                  !email ||
+                  isDemoEmail(email) ||
+                  isIntegrationRequest(context.switchToHttp().getRequest())
+                );
               },
               getTracker: (req) =>
                 `${accountEmail(req)}|${clientIp(req, secret)}`,
+            },
+            // Per partner key, on the partner routes only (stage 7).
+            {
+              name: 'integration',
+              ttl: hours(1),
+              limit: 60,
+              skipIf: (context) =>
+                !isIntegrationRequest(context.switchToHttp().getRequest()),
+              getTracker: (req) => hashIntegrationKey(bearerKey(req)),
             },
           ],
           getTracker: (req) => clientIp(req, secret),
@@ -95,7 +119,8 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     PublicLinksModule,
     ProgressModule,
     ExpiryModule,
+    IntegrationsModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
 export class AppModule {}

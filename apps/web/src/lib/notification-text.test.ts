@@ -11,6 +11,7 @@ const n = (
   quoteId: "q1",
   quoteNumber: "Q-2026-0001",
   versionNo: 2,
+  requestId: null,
   customerName: "김민지",
   actorName,
   createdAt: "2026-12-16T03:00:00.000Z",
@@ -43,10 +44,22 @@ describe("notificationText", () => {
   ] as const)("%s needs no staff name", (kind, text) => {
     expect(notificationText(n(kind, null))).toBe(text);
   });
+
+  it("request_received names the customer of a partner inquiry", () => {
+    expect(notificationText(n("request_received", null))).toBe(
+      "홈페이지에서 새 견적 요청이 들어왔습니다 · 김민지",
+    );
+  });
 });
 
 describe("notificationHref", () => {
   it("opens the quote at that version", () => {
     expect(notificationHref(n("submitted"))).toBe("/quotes/q1?v=2");
+  });
+
+  it("opens the request a partner inquiry made", () => {
+    expect(
+      notificationHref({ quoteId: null, versionNo: null, requestId: "r1" }),
+    ).toBe("/requests/r1");
   });
 });

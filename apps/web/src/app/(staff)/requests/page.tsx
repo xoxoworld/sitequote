@@ -1,6 +1,7 @@
 import type { Page, QuoteRequestView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { PartnerBadge } from "@/components/PartnerBadge";
 import { LoadingNotice } from "@/components/waking/LoadingNotice";
 import { apiOrRedirect } from "@/lib/api";
 import { formatDate, formatPhone } from "@/lib/format";
@@ -55,6 +56,7 @@ async function RequestTable({ searchParams }: Pick<PageProps<"/requests">, "sear
             <tr key={r.id}>
               <td>
                 <Link href={`/requests/${r.id}`}>{r.customerName}</Link>
+                {r.source === "integration" && <PartnerBadge />}
               </td>
               <td className="tabular">{formatPhone(r.customerPhone)}</td>
               <td>{r.region}</td>

@@ -19,12 +19,15 @@ export function notificationText(n: NotificationView): string {
       return `${n.customerName} 님이 ${quote}을 거절했습니다.`;
     case "expiring_soon":
       return `${quote}의 유효기간이 3일 남았습니다.`;
+    case "request_received":
+      return `홈페이지에서 새 견적 요청이 들어왔습니다 · ${n.customerName}`;
   }
 }
 
-/** Where a notification leads: the quote, at that version. */
+/** Where a notification leads: the request a partner sent, or the quote at that version. */
 export function notificationHref(
-  n: Pick<NotificationView, "quoteId" | "versionNo">,
+  n: Pick<NotificationView, "quoteId" | "versionNo" | "requestId">,
 ): string {
+  if (n.requestId) return `/requests/${n.requestId}`;
   return `/quotes/${n.quoteId}?v=${n.versionNo}`;
 }

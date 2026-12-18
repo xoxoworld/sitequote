@@ -442,3 +442,31 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
     progressVersionId: version(2),
   };
 }
+
+/**
+ * The seed with its quotes numbered after `offset`: partner requests kept through a reset
+ * (stage 7) keep their quote numbers, so the seed's start after the highest one that is left.
+ */
+export function withNumberOffset(seed: DemoSeed, offset: number): DemoSeed {
+  if (offset === 0) return seed;
+  const { year } = seed.counter;
+  const renumbered = new Map<string, string>();
+  const quotes = seed.quotes.map((q, index) => {
+    const number = formatQuoteNumber(year, offset + index + 1);
+    renumbered.set(q.number, number);
+    return { ...q, number };
+  });
+  const snapshots = seed.snapshots.map((s) => ({
+    ...s,
+    data: {
+      ...s.data,
+      quoteNumber: renumbered.get(s.data.quoteNumber) ?? s.data.quoteNumber,
+    },
+  }));
+  return {
+    ...seed,
+    quotes,
+    snapshots,
+    counter: { year, last: offset + seed.quotes.length },
+  };
+}

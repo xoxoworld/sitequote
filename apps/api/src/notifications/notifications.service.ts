@@ -38,6 +38,7 @@ export class NotificationsService {
         createdAt: true,
         readAt: true,
         actor: { select: { name: true } },
+        request: { select: { id: true, customerName: true } },
         version: {
           select: {
             versionNo: true,
@@ -57,10 +58,15 @@ export class NotificationsService {
       items: page.items.map((n) => ({
         id: n.id,
         kind: n.kind,
-        quoteId: n.version.quote.id,
-        quoteNumber: n.version.quote.number,
-        versionNo: n.version.versionNo,
-        customerName: n.version.quote.request.customerName,
+        quoteId: n.version?.quote.id ?? null,
+        quoteNumber: n.version?.quote.number ?? null,
+        versionNo: n.version?.versionNo ?? null,
+        // A row has a version or a request (a check constraint in SQL).
+        requestId: n.request?.id ?? null,
+        customerName:
+          n.version?.quote.request.customerName ??
+          n.request?.customerName ??
+          '',
         actorName: n.actor?.name ?? null,
         createdAt: n.createdAt,
         readAt: n.readAt,
@@ -114,6 +120,29 @@ export class NotificationsService {
       skipDuplicates: true,
     });
     return count > 0 ? [e.authorId] : [];
+  }
+
+  /** Everyone in the company hears of a partner's request (stage 7); returns who got one. */
+  async recordRequestReceived(
+    tx: TenantTx,
+    e: { tenantId: string; requestId: string },
+  ): Promise<string[]> {
+    const users = await tx.user.findMany({
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const recipients = users.map((u) => u.id);
+    if (recipients.length > 0) {
+      await tx.notification.createMany({
+        data: recipients.map((recipientId) => ({
+          tenantId: e.tenantId,
+          recipientId,
+          kind: 'request_received' as const,
+          requestId: e.requestId,
+        })),
+      });
+    }
+    return recipients;
   }
 
   /** The notifications one transition makes (spec §4.5); returns who got one. */

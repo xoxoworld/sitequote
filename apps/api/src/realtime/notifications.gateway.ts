@@ -29,10 +29,11 @@ export class NotificationsGateway implements OnGatewayConnection, OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    // The event names only the quote; the browser reads the rest through the API.
-    this.bus.subscribe(({ userIds, quoteId }) => {
+    // The event names only the quote or the request; the browser reads the rest through the API.
+    this.bus.subscribe(({ userIds, quoteId, requestId }) => {
+      const payload = quoteId === undefined ? { requestId } : { quoteId };
       for (const id of userIds)
-        this.server.to(userRoom(id)).emit('notification', { quoteId });
+        this.server.to(userRoom(id)).emit('notification', payload);
     });
   }
 
