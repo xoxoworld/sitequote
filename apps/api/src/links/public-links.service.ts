@@ -3,15 +3,19 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { PublicNotice, PublicQuoteView } from '@sitequote/shared';
 import {
   DocumentsService,
   pdfState,
   type PdfFile,
 } from '../documents/documents.service.js';
+import type { Env } from '../config/env.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { paymentsEnabled } from '../payments/payment-rules.js';
+import { publicDeposit } from '../payments/payment-views.js';
 import { PhotosService } from '../progress/photos.service.js';
 import { closesAt } from '../progress/progress-views.js';
 import { StepsService } from '../progress/steps.service.js';
@@ -34,6 +38,8 @@ export type DecisionMeta = { clientIp: string; userAgent?: string };
 /** The customer's side of a link: no sign-in, the token is the only key. */
 @Injectable()
 export class PublicLinksService {
+  private readonly paymentsOn: boolean;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantDb: TenantDb,
@@ -44,7 +50,13 @@ export class PublicLinksService {
     private readonly bus: NotificationBus,
     private readonly steps: StepsService,
     private readonly photos: PhotosService,
-  ) {}
+    config: ConfigService<Env, true>,
+  ) {
+    this.paymentsOn = paymentsEnabled({
+      TOSS_CLIENT_KEY: config.get('TOSS_CLIENT_KEY', { infer: true }),
+      TOSS_SECRET_KEY: config.get('TOSS_SECRET_KEY', { infer: true }),
+    });
+  }
 
   /**
    * The one lookup that crosses companies: token hash → link. Everything after it is scoped to
@@ -293,8 +305,10 @@ export class PublicLinksService {
         version.status === 'accepted'
           ? await this.steps.forCustomer(link.tenantId, version)
           : null,
-      // Task 4 fills this in.
-      payment: null,
+      payment:
+        version.status === 'accepted' && this.paymentsOn
+          ? await publicDeposit(db, version)
+          : null,
     };
   }
 

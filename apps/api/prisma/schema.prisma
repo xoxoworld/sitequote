@@ -98,14 +98,15 @@ model Invitation {
 model AuditLog {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid
-  actorId   String   @map("actor_id") @db.Uuid
+  /// Null when the customer or the server acted (stage 9 payments).
+  actorId   String?  @map("actor_id") @db.Uuid
   action    String
   targetId  String   @map("target_id")
   data      Json?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  actor  User   @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor  User?  @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([tenantId, createdAt])
   @@map("audit_logs")

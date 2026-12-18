@@ -130,6 +130,72 @@ describe('TossClient (against the fake)', () => {
     });
   });
 
+  /** One canned answer from a tiny server; the server is closed whatever happens. */
+  async function answered(status: number, body: string) {
+    const server = (await import('node:http')).createServer((_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(body);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    try {
+      const { port } = server.address() as { port: number };
+      return await clientFor(`http://127.0.0.1:${port}`).confirm({
+        paymentKey: 'pk',
+        orderId: 'sq-order-9',
+        amount: 100,
+      });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  }
+
+  it('an idempotent request still in progress (409) is unknown, not rejected', async () => {
+    expect(
+      await answered(
+        409,
+        '{"code":"IDEMPOTENT_REQUEST_PROCESSING","message":"처리 중"}',
+      ),
+    ).toEqual({ ok: false, kind: 'unknown', reason: 'server' });
+  });
+
+  it('another 409 stays rejected', async () => {
+    expect(
+      await answered(409, '{"code":"ALREADY_PROCESSED_PAYMENT","message":"x"}'),
+    ).toMatchObject({ ok: false, kind: 'rejected', status: 409 });
+  });
+
+  it('a 429 is unknown', async () => {
+    expect(
+      await answered(429, '{"code":"TOO_MANY_REQUESTS","message":"x"}'),
+    ).toEqual({ ok: false, kind: 'unknown', reason: 'server' });
+  });
+
+  it.each([
+    [
+      'no paymentKey',
+      { orderId: 'sq-order-9', status: 'DONE', totalAmount: 100 },
+    ],
+    [
+      'no status',
+      { paymentKey: 'pk', orderId: 'sq-order-9', totalAmount: 100 },
+    ],
+    [
+      'a string amount',
+      {
+        paymentKey: 'pk',
+        orderId: 'sq-order-9',
+        status: 'DONE',
+        totalAmount: '100',
+      },
+    ],
+  ])('a 2xx body with %s is unknown', async (_name, body) => {
+    expect(await answered(200, JSON.stringify(body))).toEqual({
+      ok: false,
+      kind: 'unknown',
+      reason: 'server',
+    });
+  });
+
   it('cancel passes amount, reason and the idempotency key', async () => {
     const paymentKey = toss.approve('sq-order-4', 1000);
     await client.confirm({ paymentKey, orderId: 'sq-order-4', amount: 1000 });

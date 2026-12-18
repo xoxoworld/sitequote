@@ -43,7 +43,8 @@ export type TossResult<T> =
 
 /**
  * The only code that talks to Toss Payments. Never throws: a 4xx is `rejected` (Toss said no),
- * a 5xx, timeout or network failure is `unknown` (the outcome is not known; reconcile decides).
+ * a 5xx, 429, a 409 for a request still in progress, a success without a payment, a timeout or a
+ * network failure is `unknown` (the outcome is not known; reconcile decides).
  */
 @Injectable()
 export class TossClient implements OnModuleInit {
@@ -166,6 +167,15 @@ export class TossClient implements OnModuleInit {
     if (!res.ok) {
       const e = (json ?? {}) as { code?: unknown; message?: unknown };
       const code = typeof e.code === 'string' ? e.code : 'UNKNOWN';
+      // Rate limited, or the first request with this key is still running: no answer yet.
+      if (
+        res.status === 429 ||
+        (res.status === 409 && code === 'IDEMPOTENT_REQUEST_PROCESSING')
+      )
+        return done(
+          { ok: false, kind: 'unknown', reason: 'server' },
+          `${res.status} ${code}`,
+        );
       return done(
         {
           ok: false,
@@ -177,12 +187,19 @@ export class TossClient implements OnModuleInit {
         `${res.status} ${code}`,
       );
     }
-    const p = json as Partial<TossPayment>;
+    const p = (json ?? {}) as Partial<TossPayment>;
+    if (
+      typeof p.paymentKey !== 'string' ||
+      typeof p.status !== 'string' ||
+      typeof p.totalAmount !== 'number'
+    )
+      // A success without a payment in it says nothing about the outcome.
+      return done({ ok: false, kind: 'unknown', reason: 'server' }, 'bad-body');
     const value: TossPayment = {
-      paymentKey: p.paymentKey as string,
+      paymentKey: p.paymentKey,
       orderId: p.orderId as string,
-      status: p.status as TossPayment['status'],
-      totalAmount: p.totalAmount as number,
+      status: p.status,
+      totalAmount: p.totalAmount,
       balanceAmount: p.balanceAmount as number,
       method: p.method ?? null,
       approvedAt: p.approvedAt ?? null,

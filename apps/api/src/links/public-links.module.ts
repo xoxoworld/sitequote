@@ -10,5 +10,6 @@ import { PublicLinksService } from './public-links.service.js';
   imports: [QuotesModule, ExpiryModule, DocumentsModule, ProgressModule],
   controllers: [PublicLinksController],
   providers: [PublicLinksService],
+  exports: [PublicLinksService],
 })
 export class PublicLinksModule {}
