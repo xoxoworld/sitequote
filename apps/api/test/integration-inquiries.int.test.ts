@@ -242,8 +242,22 @@ describe('partner inquiries', () => {
     // With an email in the body: the per-account sign-in limit must not apply here.
     const withEmail = { ...INQUIRY, email: 'a@b.co' };
     for (let i = 0; i < 60; i++) await send(key, withEmail).expect(201);
-    await send(key).expect(429);
+    const limited = await send(key).expect(429);
+    // jayeon backs off by Retry-After (the throttler alone would name it Retry-After-integration).
+    expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
     await send(other.key).expect(201);
+  });
+
+  it("the limit holds whatever the letter case of the path", async () => {
+    const { key } = await company();
+    resetThrottle(app);
+    for (let i = 0; i < 60; i++) await send(key).expect(201);
+    await request(server)
+      .post("/V1/Integrations/Inquiries")
+      .set(bearer(key))
+      .set("Idempotency-Key", crypto.randomUUID())
+      .send(INQUIRY)
+      .expect(429);
   });
 
   it('marks the key as used and never echoes it', async () => {

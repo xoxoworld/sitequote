@@ -19,14 +19,17 @@ export function maskPhone(digits: string): string {
   return `${digits.slice(0, 3)}${'*'.repeat(digits.length - 7)}${digits.slice(-4)}`;
 }
 
-const NUMBER_RUN = /\d[\d\s-]*\d/g;
+// Digits joined by spaces, dots, brackets or dashes of any width: 010-1234-5678, 010.1234.5678, (010)1234-5678.
+const NUMBER_RUN = /\(?\d[\d\s.()\-\u2010-\u2015\u2212]*\d/g;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
 /** A run this long is a phone number; dates (8 digits) and prices (commas) are not runs of 9+. */
 const PHONE_DIGITS = 9;
 
 /** Replaces phone numbers and email addresses in free text with [가림]. */
 export function maskText(text: string): string {
+  // NFKC turns full-width digits (０１０) into the ones the patterns match.
   return text
+    .normalize('NFKC')
     .replace(EMAIL, MASK)
     .replace(NUMBER_RUN, (run) =>
       run.replace(/\D/g, '').length >= PHONE_DIGITS ? MASK : run,

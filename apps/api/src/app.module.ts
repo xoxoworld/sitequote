@@ -2,11 +2,11 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import {
-  ThrottlerGuard,
   ThrottlerModule,
   hours,
   minutes,
 } from '@nestjs/throttler';
+import { AppThrottlerGuard } from './throttle.guard.js';
 import { AuditModule } from './audit/audit.module.js';
 import { clientIp } from './common/client-ip.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
@@ -121,6 +121,6 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     ExpiryModule,
     IntegrationsModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })
 export class AppModule {}

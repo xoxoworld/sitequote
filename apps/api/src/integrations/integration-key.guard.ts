@@ -16,8 +16,9 @@ type Req = {
 };
 export type IntegrationCaller = { keyId: string; tenantId: string };
 
+/** Express matches routes without regard to case, so this must too (or /V1/Integrations/… escapes the per-key limit). */
 export function isIntegrationRequest(req: { path?: string }): boolean {
-  return req.path?.startsWith(INTEGRATION_PATH) ?? false;
+  return req.path?.toLowerCase().startsWith(INTEGRATION_PATH) ?? false;
 }
 
 /** The key in `Authorization: Bearer <key>`, or '' when there is none. */

@@ -23,6 +23,13 @@ describe('maskText', () => {
     expect(maskText('01012345678번')).toBe('[가림]번');
   });
 
+  it("masks phone numbers written with dots, brackets, dashes of other widths or full-width digits", () => {
+    expect(maskText("010.1234.5678 로")).toBe("[가림] 로");
+    expect(maskText("번호 (010)1234-5678")).toBe("번호 [가림]");
+    expect(maskText("010\u20131234\u20135678")).toBe("[가림]");
+    expect(maskText("０１０-１２３４-５６７８")).toBe("[가림]");
+  });
+
   it('masks emails', () => {
     expect(maskText('메일 a.b@c.co.kr 주세요')).toBe('메일 [가림] 주세요');
   });
