@@ -337,6 +337,68 @@ describe('staff deposit view and refunds', () => {
     });
   });
 
+  it('a refund still requested after 24 h is failed REFUND_UNRESOLVED, not sent again, and frees the payment', async () => {
+    const a = await paid();
+    fake.failNext('uncancelled', '/cancel');
+    await refund(a.owner.accessToken, a.quoteId, {
+      amount: 100_000,
+      reason: '답 없음',
+    }).expect(202);
+
+    fake.failNext('uncancelled', '/cancel');
+    await reconcile.run(later(3));
+    expect(cancels()).toHaveLength(2);
+    expect((await prisma.paymentRefund.findFirstOrThrow()).status).toBe(
+      'requested',
+    );
+
+    const result = await reconcile.run(later(25 * 60));
+    expect(result.refunds).toBe(0);
+    expect(cancels()).toHaveLength(2);
+    expect(await prisma.paymentRefund.findFirstOrThrow()).toMatchObject({
+      status: 'failed',
+      lastError: 'REFUND_UNRESOLVED',
+    });
+    expect(await audits('payment.refund_failed')).toBe(1);
+    expect(await paymentOf(a.orderId)).toMatchObject({
+      status: 'done',
+      refundedAmount: 0n,
+    });
+
+    const next = await refund(a.owner.accessToken, a.quoteId, {
+      amount: 100_000,
+      reason: '다시',
+    }).expect(201);
+    expect(next.body.refundedAmount).toBe(100_000);
+  });
+
+  it('a refund given up after 24 h records what Toss did as an external refund', async () => {
+    const a = await paid();
+    fake.failNext('lost', '/cancel');
+    await refund(a.owner.accessToken, a.quoteId, {
+      amount: 150_000,
+      reason: '응답 유실',
+    }).expect(202);
+
+    await reconcile.run(later(25 * 60));
+    expect(cancels()).toHaveLength(1);
+    expect(
+      await prisma.paymentRefund.findMany({
+        select: { source: true, status: true, amount: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ).toEqual([
+      { source: 'staff', status: 'failed', amount: 150_000n },
+      { source: 'external', status: 'done', amount: 150_000n },
+    ]);
+    expect(await paymentOf(a.orderId)).toMatchObject({
+      status: 'partial_refunded',
+      refundedAmount: BigInt(
+        PAID - fake.payments.get(a.paymentKey)!.balanceAmount,
+      ),
+    });
+  });
+
   it('a cancel Toss rejects is failed with the code; the balance stays', async () => {
     const a = await paid();
     fake.failNext('reject', '/cancel');

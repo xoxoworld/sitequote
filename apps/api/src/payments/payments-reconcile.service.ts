@@ -22,6 +22,8 @@ const CONFIRMING_LOOKUP_AFTER_MS = 2 * MINUTE;
 const CONFIRMING_ABORT_AFTER_MS = 10 * MINUTE;
 /** A refund whose cancel had no answer this long is sent again (same key). */
 const REFUND_RETRY_AFTER_MS = 2 * MINUTE;
+/** ...but not after a day: Toss keeps a key's answer 15 days, so the refund is given up. */
+const REFUND_GIVE_UP_AFTER_MS = 24 * 60 * MINUTE;
 /** An order nobody paid for this long is expired (when Toss has no payment for it). */
 const READY_EXPIRE_AFTER_MS = 30 * MINUTE;
 /** Rows per kind and run, so one run stays well inside its lock. */
@@ -232,7 +234,7 @@ export class PaymentsReconcileService {
 
   /**
    * Staff refunds whose cancel had no answer: sent again with the same key, so Toss answers with
-   * its first answer (no second cancel). Returns how many were sent.
+   * its first answer (no second cancel); a day old, given up instead. Returns how many were sent.
    */
   private async requestedRefunds(now: Date): Promise<number> {
     const requested = await this.prisma.paymentRefund.findMany({
@@ -241,13 +243,18 @@ export class PaymentsReconcileService {
         source: 'staff',
         createdAt: { lte: ago(now, REFUND_RETRY_AFTER_MS) },
       },
-      select: { id: true },
+      select: { id: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
       take: BATCH,
     });
+    const giveUpBefore = ago(now, REFUND_GIVE_UP_AFTER_MS);
     let sent = 0;
     for (const r of requested) {
       try {
+        if (r.createdAt <= giveUpBefore) {
+          await this.payments.giveUpRefund(r.id);
+          continue;
+        }
         await this.payments.retryRefund(r.id);
         sent += 1;
       } catch (err) {

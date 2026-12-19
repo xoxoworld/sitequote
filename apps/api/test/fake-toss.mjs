@@ -169,7 +169,11 @@ export async function startFakeToss() {
       const { kind } = failure;
       failure = null;
       if (kind === 'lost') lost = true;
-      else if (kind === 'timeout') {
+      else if (kind === 'uncancelled') {
+        // 200 with the payment as it is: a cancel answer that names no cancel.
+        const payment = payments.get(decodeURIComponent(path.split('/')[3]));
+        return payment ? json(res, 200, payment) : notFound(res);
+      } else if (kind === 'timeout') {
         timers.add(setTimeout(() => res.destroy(), TIMEOUT_MS));
         return;
       } else if (kind === 'server')

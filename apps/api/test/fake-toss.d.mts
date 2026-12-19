@@ -33,9 +33,10 @@ export interface FakeToss {
   /**
    * The next request (whose path contains `pathIncludes`, when given) fails this way. `lost`: Toss
    * does the work and keeps its answer for the key, but the connection drops before the answer.
+   * `uncancelled` (a cancel path): 200 with the payment unchanged, an answer without a new cancel.
    */
   failNext(
-    kind: 'reject' | 'timeout' | 'server' | 'lost',
+    kind: 'reject' | 'timeout' | 'server' | 'lost' | 'uncancelled',
     pathIncludes?: string,
   ): void;
   /** A cancel made at Toss itself, with no API call. */

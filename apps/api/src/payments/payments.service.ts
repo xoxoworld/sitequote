@@ -75,6 +75,13 @@ const NOTHING: Applied = { notify: [] };
 export const DUPLICATE_PAYMENT = 'DUPLICATE_PAYMENT';
 export const DUPLICATE_REFUNDED = 'DUPLICATE_REFUNDED';
 export const DUPLICATE_REFUND_REASON = '중복 결제 자동 환불';
+/** `last_error` of a staff refund given up after a day without a settled Toss answer. */
+export const REFUND_UNRESOLVED = 'REFUND_UNRESOLVED';
+
+const refundActor = (refund: PaymentRefund): AuditActor =>
+  refund.actorId
+    ? { id: refund.actorId, tenantId: refund.tenantId }
+    : { id: null, tenantId: refund.tenantId };
 
 const paymentError = (
   Exception:
@@ -404,6 +411,34 @@ export class PaymentsService {
   }
 
   /**
+   * A refund still `requested` a day on is not sent again (Toss keeps a key's answer only 15
+   * days; a later re-send could cancel twice): it is failed REFUND_UNRESOLVED, which frees the
+   * payment for new refunds, and Toss's current state records whatever it did cancel.
+   */
+  async giveUpRefund(refundId: string): Promise<void> {
+    const found = await this.prisma.paymentRefund.findFirst({
+      where: { id: refundId, status: 'requested', source: 'staff' },
+      include: { payment: true },
+    });
+    if (!found) return;
+    const { payment } = found;
+    const failed = await this.tenantDb
+      .for(payment.tenantId)
+      .$transaction(async (tx) => {
+        await this.tenantDb.lockVersion(tx, payment.versionId);
+        const refund = await tx.paymentRefund.findFirst({
+          where: { id: refundId, status: 'requested' },
+        });
+        if (refund)
+          await this.failRefund(tx, payment, refund, REFUND_UNRESOLVED);
+        return refund !== null;
+      });
+    if (!failed) return;
+    this.logger.error(`refund ${payment.orderId} ${refundId} unresolved`);
+    await this.syncAfterRefund(payment, 'reconcile');
+  }
+
+  /**
    * The cancel at Toss for one staff refund, and its outcome stored. After a settled outcome,
    * Toss's current state is read once more: cancels made at Toss while this refund was in flight
    * were left alone (they could not be told from ours) and are recorded now.
@@ -437,7 +472,12 @@ export class PaymentsService {
       .for(payment.tenantId)
       .$transaction((tx) => this.settleRefund(tx, payment, refund.id, res));
     await this.publish(payment.tenantId, payment.versionId, notify);
-    const now = await this.toss.getPayment(paymentKey);
+    await this.syncAfterRefund(payment, via);
+  }
+
+  /** Toss's state after a refund settled: cancels made at Toss meanwhile are recorded now. */
+  private async syncAfterRefund(payment: Payment, via: TossVia): Promise<void> {
+    const now = await this.toss.getPayment(payment.paymentKey!);
     if (!now.ok) {
       this.logger.warn(`${via} ${payment.orderId} refund: no lookup after`);
       return;
@@ -463,20 +503,9 @@ export class PaymentsService {
       where: { id: refundId, status: 'requested' },
     });
     if (!refund) return [];
-    const actor: AuditActor = refund.actorId
-      ? { id: refund.actorId, tenantId: refund.tenantId }
-      : { id: null, tenantId: refund.tenantId };
+    const actor = refundActor(refund);
     const fail = async (code: string) => {
-      await tx.paymentRefund.updateMany({
-        where: { id: refund.id, status: 'requested' },
-        data: { status: 'failed', lastError: code },
-      });
-      await this.audit.record(tx, actor, 'payment.refund_failed', payment.id, {
-        orderId: payment.orderId,
-        refundId: refund.id,
-        code,
-      });
-      this.logger.warn(`refund ${payment.orderId} failed ${code}`);
+      await this.failRefund(tx, payment, refund, code);
       return [];
     };
     if (!res.ok) return fail(res.code);
@@ -516,6 +545,31 @@ export class PaymentsService {
       kind: 'payment_refunded',
       actorId: refund.actorId,
     });
+  }
+
+  /** A `requested` refund failed with `code` (under the version lock), audited. */
+  private async failRefund(
+    tx: TenantTx,
+    payment: Payment,
+    refund: PaymentRefund,
+    code: string,
+  ): Promise<void> {
+    await tx.paymentRefund.updateMany({
+      where: { id: refund.id, status: 'requested' },
+      data: { status: 'failed', lastError: code },
+    });
+    await this.audit.record(
+      tx,
+      refundActor(refund),
+      'payment.refund_failed',
+      payment.id,
+      {
+        orderId: payment.orderId,
+        refundId: refund.id,
+        code,
+      },
+    );
+    this.logger.warn(`refund ${payment.orderId} failed ${code}`);
   }
 
   /**
