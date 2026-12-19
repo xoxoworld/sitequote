@@ -170,6 +170,29 @@ describe('staff deposit view and refunds', () => {
     expect((await paymentOf(a.orderId)).refundedAmount).toBe(100_000n);
   });
 
+  it('the same Idempotency-Key with another amount or reason is 422 IDEMPOTENCY_KEY_MISMATCH, no Toss call', async () => {
+    const a = await paid();
+    const key = randomUUID();
+    const body = { amount: 100_000, reason: '부분 환불' };
+    await refund(a.owner.accessToken, a.quoteId, body, key).expect(201);
+    for (const changed of [
+      { ...body, amount: 200_000 },
+      { ...body, reason: '다른 사유' },
+    ]) {
+      const res = await refund(
+        a.owner.accessToken,
+        a.quoteId,
+        changed,
+        key,
+      ).expect(422);
+      expect(res.body.code).toBe('IDEMPOTENCY_KEY_MISMATCH');
+    }
+    expect(cancels()).toHaveLength(1);
+    expect(await prisma.paymentRefund.count()).toBe(1);
+    await refund(a.owner.accessToken, a.quoteId, body, key).expect(201);
+    expect(cancels()).toHaveLength(1);
+  });
+
   it('refuses over the balance, other roles, a missing key, bad bodies and other companies', async () => {
     const a = await paid();
     const over = await refund(a.owner.accessToken, a.quoteId, {

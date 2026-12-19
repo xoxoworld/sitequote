@@ -17,6 +17,8 @@ export function messageFor(result: ApiResult<unknown>): string | null {
     return "남은 금액보다 많이 환불할 수 없습니다.";
   if (result.code === "REFUND_IN_PROGRESS")
     return "다른 환불을 처리하고 있습니다.";
+  if (result.code === "IDEMPOTENCY_KEY_MISMATCH")
+    return "요청 내용이 바뀌었습니다. 다시 시도해 주세요.";
   if (result.status === 403)
     return demoMessage(m) ?? "이 작업을 할 권한이 없습니다.";
   if (m === "Already handled")

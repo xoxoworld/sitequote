@@ -321,7 +321,8 @@ export class PaymentsService {
    * refund and Toss report, the balance is checked there, and one `requested` refund per payment
    * means two refunds in flight can never be told apart. The Toss cancel goes out after that
    * commit with the refund's key; `settled` is false while its outcome is unknown (the reconcile
-   * re-sends it). The same key again answers with that refund, whatever its body.
+   * re-sends it). The same key again answers with that refund; with another amount or
+   * reason it is 422.
    */
   async refund(
     user: Principal,
@@ -347,6 +348,16 @@ export class PaymentsService {
           where: { idempotencyKey: i.idempotencyKey },
         });
         if (same && same.paymentId !== payment.id) throw keyReused();
+        // A money action must not answer "done" for a refund other than the one asked for.
+        if (
+          same &&
+          (same.amount !== BigInt(i.amount) || same.reason !== i.reason)
+        )
+          throw paymentError(
+            UnprocessableEntityException,
+            'IDEMPOTENCY_KEY_MISMATCH',
+            'This Idempotency-Key was used with another amount or reason',
+          );
         if (same) return { version, payment, refund: same, fresh: false };
         const inFlight = await tx.paymentRefund.findFirst({
           where: { paymentId: payment.id, status: 'requested' },

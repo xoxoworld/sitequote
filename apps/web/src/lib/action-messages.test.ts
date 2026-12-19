@@ -16,6 +16,12 @@ describe("messageFor", () => {
     ).toBe("다른 환불을 처리하고 있습니다.");
   });
 
+  it("says a refund key reused with another body", () => {
+    expect(
+      messageFor({ ok: false, status: 422, message: "x", code: "IDEMPOTENCY_KEY_MISMATCH" }),
+    ).toBe("요청 내용이 바뀌었습니다. 다시 시도해 주세요.");
+  });
+
   it("success has no message", () => {
     expect(messageFor({ ok: true, data: undefined })).toBeNull();
   });

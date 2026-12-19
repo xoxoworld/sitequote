@@ -25,7 +25,8 @@ export function DepositStaffPanel(props: {
   const balance = deposit.amount - deposit.refundedAmount;
   const refundable = props.canRefund && balance > 0 && deposit.status !== "unpaid" && deposit.status !== "processing";
   const [step, setStep] = useState<"closed" | "form" | "confirm">("closed");
-  // Made when the form opens, not on render: a double submit reuses it, the next refund gets a new one.
+  // Made when the form opens, not on render: a double submit reuses it; the next refund, or an
+  // edited amount or reason, gets a new one (the API refuses one key with another body).
   const [key, setKey] = useState("");
   const [amount, setAmount] = useState(String(balance));
   const [reason, setReason] = useState("");
@@ -128,12 +129,24 @@ export function DepositStaffPanel(props: {
               step={1}
               required
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                setKey(crypto.randomUUID());
+              }}
             />
           </label>
           <label>
             <span>환불 사유</span>
-            <input type="text" required maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setKey(crypto.randomUUID());
+              }}
+            />
           </label>
           <div className={styles.buttons}>
             <button type="submit" disabled={!valid}>
