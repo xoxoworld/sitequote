@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** A blank value (`KEY=` in an env file) counts as unset. */
+const blankIsUnset = (v: unknown) => (v === '' ? undefined : v);
+
 const envSchema = z
   .object({
     NODE_ENV: z
@@ -96,6 +99,23 @@ const envSchema = z
       .string()
       .regex(/^([A-Za-z0-9_-]+\/)*$/, 'must be empty or end with /')
       .default(''),
+    // Toss Payments. Payments are on only when both keys are test keys; unset keeps them off.
+    TOSS_CLIENT_KEY: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    TOSS_SECRET_KEY: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    TOSS_API_URL: z
+      .string()
+      .regex(
+        /^https?:\/\/[^/]+$/,
+        'must be an http(s) URL without a trailing slash',
+      )
+      .default('https://api.tosspayments.com'),
+    // How long one Toss request may take before it is given up.
+    TOSS_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(120_000)
+      .default(30_000),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {

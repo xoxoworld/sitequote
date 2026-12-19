@@ -115,12 +115,14 @@ function stillValid(version: { validUntil?: string }, today?: string): boolean {
 /**
  * What the caller may do with this version now; the screen shows exactly these buttons.
  * `today` is the Seoul date (YYYY-MM-DD): a withdrawn version can be resent only while valid.
+ * `refundable`: an accepted version's deposit is paid, has a balance and no refund in flight.
  */
 export function allowedActions(
   version: { status: QuoteStatus; authorId: string; validUntil?: string },
   actor: { id: string; role: Role },
   approverCount: number,
   today?: string,
+  refundable = false,
 ): VersionAction[] {
   const approver = APPROVER_ROLES.includes(actor.role);
   switch (version.status) {
@@ -136,6 +138,8 @@ export function allowedActions(
       return approver ? ['withdraw'] : [];
     case 'withdrawn':
       return approver && stillValid(version, today) ? ['resend'] : [];
+    case 'accepted':
+      return approver && refundable ? ['refund'] : [];
     default:
       return [];
   }

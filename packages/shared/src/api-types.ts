@@ -29,9 +29,51 @@ export type QuoteRequestView<D = string> = {
   quoteId: string | null;
 };
 
+export type PublicDepositStatus =
+  "unpaid" | "processing" | "paid" | "partially_refunded" | "refunded";
+
+export type PublicDeposit<D = string> = {
+  amount: number;
+  status: PublicDepositStatus;
+  paidAt: D | null;
+  receiptUrl: string | null;
+  refundedAmount: number;
+};
+
+/** What the browser needs to open the Toss payment window. */
+export type PaymentOrder = {
+  orderId: string;
+  orderName: string;
+  amount: number;
+  clientKey: string;
+  customerName: string;
+};
+
+export type RefundView<D = string> = {
+  id: string;
+  amount: number;
+  reason: string;
+  source: "staff" | "external";
+  actorName: string | null;
+  status: "requested" | "done" | "failed";
+  error: string | null;
+  createdAt: D;
+};
+
+export type DepositView<D = string> = PublicDeposit<D> & {
+  refunds: RefundView<D>[];
+};
+
 /** What the caller may do with a version; the screen shows exactly these. */
 export type VersionAction =
-  "edit" | "submit" | "approve" | "reject" | "send" | "withdraw" | "resend";
+  | "edit"
+  | "submit"
+  | "approve"
+  | "reject"
+  | "send"
+  | "withdraw"
+  | "resend"
+  | "refund";
 
 export type VersionSummary<D = string> = {
   versionNo: number;
@@ -44,6 +86,8 @@ export type VersionSummary<D = string> = {
   vat: number;
   total: number;
   createdAt: D;
+  /** The deposit; non-null only for accepted versions while payments are on. */
+  deposit: DepositView<D> | null;
 };
 
 export type ItemView = {
@@ -148,6 +192,8 @@ export type PublicQuoteView<D = string> = {
   pdf: PdfState;
   /** The construction progress once accepted; null before. */
   progress: PublicProgressView<D> | null;
+  /** The deposit; null while payments are off or the quote is not accepted. */
+  payment: PublicDeposit<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -159,7 +205,9 @@ export type NotificationKind =
   | "customer_requested_changes"
   | "customer_declined"
   | "expiring_soon"
-  | "request_received";
+  | "request_received"
+  | "payment_completed"
+  | "payment_refunded";
 
 export type NotificationView<D = string> = {
   id: string;

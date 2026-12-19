@@ -41,3 +41,19 @@ export function pickRecipients(input: {
   }
   return [...picked];
 }
+
+/**
+ * Who hears about a deposit payment or refund (stage 9): the author and the approver, as for a
+ * customer decision. Never the actor (the staff member who refunded), and each person once.
+ */
+export function paymentRecipients(input: {
+  authorId: string;
+  approverId: string | null;
+  actorId: string | null;
+}): string[] {
+  const picked = new Set<string>();
+  for (const id of [input.authorId, input.approverId]) {
+    if (id && id !== input.actorId) picked.add(id);
+  }
+  return [...picked];
+}

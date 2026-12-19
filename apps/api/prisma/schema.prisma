@@ -32,6 +32,8 @@ model Tenant {
   stepPhotos          StepPhoto[]
   demoState           DemoState?
   integrationKeys     IntegrationKey[]
+  payments            Payment[]
+  paymentRefunds      PaymentRefund[]
 
   @@map("tenants")
 }
@@ -67,6 +69,7 @@ model User {
   stepsUpdated     ProgressStep[]
   stepPhotos       StepPhoto[]
   integrationKeys  IntegrationKey[]
+  paymentRefunds   PaymentRefund[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -95,14 +98,15 @@ model Invitation {
 model AuditLog {
   id        String   @id @default(uuid()) @db.Uuid
   tenantId  String   @map("tenant_id") @db.Uuid
-  actorId   String   @map("actor_id") @db.Uuid
+  /// Null when the customer or the server acted (stage 9 payments).
+  actorId   String?  @map("actor_id") @db.Uuid
   action    String
   targetId  String   @map("target_id")
   data      Json?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  actor  User   @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor  User?  @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([tenantId, createdAt])
   @@map("audit_logs")
@@ -245,6 +249,7 @@ model QuoteVersion {
   outbox        OutboxMessage[]
   snapshot      QuoteSnapshot?
   steps         ProgressStep[]
+  payments      Payment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, quoteId, versionNo])
@@ -331,6 +336,10 @@ enum NotificationKind {
   expiring_soon
   /// A partner site sent a quote request (stage 7).
   request_received
+  /// The deposit was paid (stage 9).
+  payment_completed
+  /// The deposit was refunded, in full or in part (stage 9).
+  payment_refunded
 
   @@map("notification_kind")
 }
@@ -518,4 +527,86 @@ model IntegrationKey {
   @@unique([tenantId, id])
   @@index([tenantId, createdAt])
   @@map("integration_keys")
+}
+
+enum PaymentStatus {
+  ready
+  confirming
+  done
+  aborted
+  expired
+  partial_refunded
+  refunded
+
+  @@map("payment_status")
+}
+
+enum RefundStatus {
+  requested
+  done
+  failed
+
+  @@map("refund_status")
+}
+
+enum RefundSource {
+  staff
+  external
+
+  @@map("refund_source")
+}
+
+/// One attempt to pay the deposit of a version through Toss (stage 9).
+/// Partial unique indexes and CHECKs are added by hand in the migration SQL.
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  versionId       String        @map("version_id") @db.Uuid
+  orderId         String        @unique @map("order_id")
+  orderName       String        @map("order_name")
+  /// Integer won.
+  amount          BigInt
+  status          PaymentStatus @default(ready)
+  paymentKey      String?       @unique @map("payment_key")
+  method          String?
+  approvedAt      DateTime?     @map("approved_at") @db.Timestamptz
+  refundedAmount  BigInt        @default(0) @map("refunded_amount")
+  receiptUrl      String?       @map("receipt_url")
+  lastError       String?       @map("last_error")
+  confirmingSince DateTime?     @map("confirming_since") @db.Timestamptz
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion    @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  refunds PaymentRefund[]
+
+  @@unique([tenantId, id])
+  @@index([status, updatedAt])
+  @@map("payments")
+}
+
+/// A refund of a payment: asked for by staff, or made in the Toss console (stage 9).
+model PaymentRefund {
+  id                 String       @id @default(uuid()) @db.Uuid
+  tenantId           String       @map("tenant_id") @db.Uuid
+  paymentId          String       @map("payment_id") @db.Uuid
+  source             RefundSource
+  /// Sent to Toss as the Idempotency-Key; set exactly for staff refunds.
+  idempotencyKey     String?      @unique @map("idempotency_key")
+  amount             BigInt
+  reason             String
+  actorId            String?      @map("actor_id") @db.Uuid
+  status             RefundStatus
+  tossTransactionKey String?      @unique @map("toss_transaction_key")
+  lastError          String?      @map("last_error")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  payment Payment @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor   User?   @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("payment_refunds")
 }

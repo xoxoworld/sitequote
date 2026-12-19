@@ -292,3 +292,51 @@ flowchart LR
 | 실시간 알림이 연결되지 않음 | 환경 변수에 붙여넣은 주소 앞의 공백 때문에 `wss://%20https/…`로 접속했습니다. | 주소의 앞뒤 공백을 지우고 읽습니다. |
 
 **알고 있는 한계:** 동시 갱신을 합친 결과는 API 프로세스 메모리에 있습니다. API를 여러 대로 늘리면 Redis 같은 공유 저장소로 옮겨야 합니다.
+
+## 계약금 결제 (9단계)
+
+고객이 계약이 확정된 견적서의 **계약금(총액의 10%, 원 단위 내림)** 을 자기 링크에서 [Toss Payments](https://docs.tosspayments.com) 테스트 키로 결제합니다. 직원은 결제를 보고, 대표 · 팀장은 전액 또는 일부를 환불합니다. 설계: [`docs/superpowers/specs/2026-12-19-stage9-deposit-payment-design.md`](docs/superpowers/specs/2026-12-19-stage9-deposit-payment-design.md)
+
+```mermaid
+sequenceDiagram
+  participant C as 고객 /q/토큰
+  participant W as 웹
+  participant A as API
+  participant T as Toss
+  C->>W: 계약금 결제하기
+  W->>A: 주문 만들기 (금액은 서버가 계산)
+  C->>T: 결제창에서 카드 인증
+  T->>C: 성공 주소로 이동 (paymentKey, orderId, amount)
+  C->>W: /payment/success
+  W->>A: 승인 요청 (저장된 금액과 대조)
+  A->>T: 결제 승인 (Idempotency-Key = orderId:paymentKey)
+  A-->>C: 결제 완료 + 직원 알림
+  T-->>A: 웹훅 (상태가 바뀌면)
+```
+
+| 상태 | 고객 화면 | 뜻 |
+| --- | --- | --- |
+| `unpaid` | 결제 대기 | 아직 결제 전(결제창을 닫아도 여기) |
+| `processing` | 결제 확인 중 | 승인 요청을 보냈지만 결과를 아직 모릅니다. |
+| `paid` | 결제 완료 | 승인됨. 영수증 링크가 보입니다. |
+| `partially_refunded` | 일부 환불 | 환불한 금액이 계약금보다 적습니다. |
+| `refunded` | 환불 완료 | 전액 환불. 같은 판은 다시 결제할 수 없습니다. |
+
+- **결제가 확정되는 세 길.** 어느 길이든 결과는 같고, 몇 번 와도 한 번만 반영됩니다.
+  1. **성공 주소:** 고객이 돌아오면 웹 서버가 승인을 요청합니다. 새로고침이나 두 번째 탭은 같은 결과를 보여 줍니다.
+  2. **웹훅:** Toss가 `PAYMENT_STATUS_CHANGED`를 보냅니다. 본문은 힌트로만 쓰고, Toss에 다시 물어 본 결과로만 상태를 바꿉니다(위조된 웹훅은 아무것도 바꾸지 못합니다). Toss 조회가 실패하면(시간 초과, 5xx, 429) 503으로 답해 Toss가 웹훅을 다시 보내게 하고, 위조되었거나 모르는 결제면 200으로 답합니다.
+  3. **5분마다 점검:** 승인 결과를 못 받은 주문(`confirming` 2분 초과)을 Toss에 조회해 맞춥니다. 서버가 잠든 사이 웹훅을 놓쳐도 여기서 따라잡습니다.
+- **환불 규칙.** 대표 · 팀장만 합니다(데모 회사 포함). 금액은 남은 금액 이하(넘으면 422 `REFUND_TOO_LARGE`), 사유는 1~200자입니다. 환불 창을 열 때 만든 `Idempotency-Key`를 함께 보내므로 두 번 눌러도 한 번만 환불됩니다. 한 결제에 처리 중인 환불은 하나뿐이라 동시에 요청하면 하나는 409 `REFUND_IN_PROGRESS`입니다. 같은 키로 금액이나 사유를 바꿔 보내면 422 `IDEMPOTENCY_KEY_MISMATCH`입니다. 결과를 모르는 환불은 점검이 같은 키로 다시 요청해 맞추고, 하루가 지나도 모르면 다시 보내지 않고 실패(`REFUND_UNRESOLVED`)로 둔 뒤 Toss에 실제로 취소된 금액을 기록합니다.
+- **Toss에서 직접 취소한 것**도 점검과 웹훅이 찾아 환불 내역에 `Toss에서 직접 취소`로 기록합니다.
+- **같은 판을 두 번 결제한 경우:** 늦게 확정된 쪽을 `중복 결제 자동 환불`로 전액 환불합니다.
+- **테스트 키만:** 비밀 키와 클라이언트 키가 둘 다 있고 `test_`로 시작할 때만 결제가 켜집니다. 아니면 결제 화면과 API가 꺼집니다(경로는 404, 웹훅은 아무 일도 하지 않고 200). 실수로 라이브 키를 넣어도 실제 결제는 되지 않습니다.
+- **알림:** 결제되면 견적 작성자와 승인자에게 `계약금이 결제되었습니다 · 고객 이름`, 환불되면 환불한 사람을 뺀 두 사람에게 `계약금이 환불되었습니다 · 고객 이름`이 갑니다.
+- **테스트:** 단위 · 통합 테스트와 e2e는 [`apps/api/test/fake-toss.mjs`](apps/api/test/fake-toss.mjs)(Toss를 흉내 내는 작은 서버)로 돌립니다. Playwright가 이 서버를 같이 띄우고 `TOSS_API_URL`로 API를 연결하므로 키도 네트워크도 필요 없습니다.
+
+### 켜는 방법 (직접 해야 하는 일)
+
+1. [Toss 개발자센터](https://developers.tosspayments.com)에 가입해 **테스트** 클라이언트 키(`test_ck_…`)와 시크릿 키(`test_sk_…`)를 확인합니다.
+2. 이 단계를 먼저 키 없이 배포합니다. 배포가 끝난 뒤 키를 넣는 것은 따로 합니다(배포가 겹치는 동안 옛 서버가 새 알림 종류를 읽지 않게 하려는 순서입니다).
+3. Render의 `sitequote-api` 환경 변수에 `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY`를 넣습니다. 웹(Vercel)에는 새 값이 필요 없습니다(API가 클라이언트 키를 내려 줍니다).
+4. 개발자센터 웹훅 설정에 주소 `https://sitequote-api.onrender.com/v1/webhooks/toss`, 이벤트 `PAYMENT_STATUS_CHANGED`를 등록합니다. 웹훅은 웹을 거치지 않고 API로 바로 옵니다.
+5. 로컬에서 쓰려면 `.env`의 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` 주석을 풀고 테스트 키를 넣습니다. 웹훅은 로컬 주소로 올 수 없으니 성공 주소와 5분 점검이 그 몫을 합니다.

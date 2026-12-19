@@ -35,6 +35,8 @@ describe('parseEnv', () => {
       S3_SECRET_ACCESS_KEY: 'dev',
       S3_TIMEOUT_MS: 15000,
       STORAGE_PREFIX: '',
+      TOSS_API_URL: 'https://api.tosspayments.com',
+      TOSS_TIMEOUT_MS: 30000,
     });
   });
 
@@ -155,6 +157,29 @@ describe('parseEnv', () => {
     expect(() => parseEnv(valid({ PUBLIC_WEB_URL: 'https://x.kr/' }))).toThrow(
       /PUBLIC_WEB_URL/,
     );
+  });
+
+  it('Toss keys are optional; URL and timeout have defaults', () => {
+    const env = parseEnv(valid());
+    expect(env.TOSS_CLIENT_KEY).toBeUndefined();
+    expect(env.TOSS_SECRET_KEY).toBeUndefined();
+    expect(env.TOSS_API_URL).toBe('https://api.tosspayments.com');
+    expect(env.TOSS_TIMEOUT_MS).toBe(30000);
+    const set = parseEnv(
+      valid({
+        TOSS_CLIENT_KEY: 'test_ck_x',
+        TOSS_SECRET_KEY: 'test_sk_x',
+        TOSS_TIMEOUT_MS: '5000',
+      }),
+    );
+    expect(set.TOSS_CLIENT_KEY).toBe('test_ck_x');
+    expect(set.TOSS_TIMEOUT_MS).toBe(5000);
+  });
+
+  it('treats blank Toss keys as unset', () => {
+    const env = parseEnv(valid({ TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }));
+    expect(env.TOSS_CLIENT_KEY).toBeUndefined();
+    expect(env.TOSS_SECRET_KEY).toBeUndefined();
   });
 
   it('S3 keys are required in production', () => {

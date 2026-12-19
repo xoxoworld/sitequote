@@ -127,4 +127,16 @@ describe("api", () => {
       "203.0.113.9",
     );
   });
+
+  it("sends the extra headers of a call", async () => {
+    const fetchImpl = vi.fn(async () => Response.json({}));
+    const api = createApi({
+      baseUrl: "http://api.test",
+      token: async () => undefined,
+      fetchImpl,
+    });
+    await api("POST", "/x", {}, { "idempotency-key": "k1" });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get("idempotency-key")).toBe("k1");
+  });
 });

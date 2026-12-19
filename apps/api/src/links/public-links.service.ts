@@ -12,6 +12,8 @@ import {
 import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TossClient } from '../payments/toss.client.js';
+import { publicDeposit } from '../payments/payment-views.js';
 import { PhotosService } from '../progress/photos.service.js';
 import { closesAt } from '../progress/progress-views.js';
 import { StepsService } from '../progress/steps.service.js';
@@ -44,6 +46,7 @@ export class PublicLinksService {
     private readonly bus: NotificationBus,
     private readonly steps: StepsService,
     private readonly photos: PhotosService,
+    private readonly toss: TossClient,
   ) {}
 
   /**
@@ -292,6 +295,10 @@ export class PublicLinksService {
       progress:
         version.status === 'accepted'
           ? await this.steps.forCustomer(link.tenantId, version)
+          : null,
+      payment:
+        version.status === 'accepted' && this.toss.enabled
+          ? await publicDeposit(db, version)
           : null,
     };
   }

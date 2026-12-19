@@ -67,3 +67,19 @@ export async function sendVersion(
 export async function withdrawVersion(quoteId: string, versionNo: number): Promise<string | null> {
   return settle(await api("POST", `${versionPath(quoteId, versionNo)}/withdraw`));
 }
+
+/**
+ * Refunds the deposit, in full or in part. The form's hidden `key` (a UUID made when it opened) is
+ * the Idempotency-Key, so a double submit is one refund. 201 and 202 (outcome not yet known) both
+ * refresh the page: the refunds table shows the result.
+ */
+export async function refundDeposit(quoteId: string, versionNo: number, form: FormData): Promise<string | null> {
+  const path = versionPath(quoteId, versionNo);
+  const amount = Number(form.get("amount"));
+  const reason = String(form.get("reason") ?? "").trim();
+  const key = String(form.get("key") ?? "");
+  if (!UUID.test(key)) throw new Error("Invalid refund key");
+  if (!Number.isSafeInteger(amount) || amount < 1) return "환불 금액을 확인해 주세요.";
+  if (reason === "" || reason.length > 200) return "환불 사유를 200자 이내로 적어 주세요.";
+  return settle(await api("POST", `${path}/payment/refunds`, { amount, reason }, { "idempotency-key": key }));
+}

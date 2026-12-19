@@ -9,6 +9,11 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { photoKeys } from '../src/progress/photos.service.js';
 import type { StorageService } from '../src/storage/storage.service.js';
 import { createTestApp } from './helpers/app.js';
+import {
+  confirmPayment,
+  openOrder,
+  startPaymentsApp,
+} from './helpers/payments.js';
 import { bearer, signIn } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
 import { keyFor, sendInquiry } from './helpers/integration.js';
@@ -390,5 +395,62 @@ describe('demo reset', () => {
       expect(used).toHaveLength(14);
       expect(await exist(used)).toEqual(used.map(() => true));
     });
+  });
+});
+
+describe('demo reset with payments', () => {
+  let t: Awaited<ReturnType<typeof startPaymentsApp>>;
+  let demo: DemoResetService;
+
+  beforeAll(async () => {
+    t = await startPaymentsApp({ DEMO_ENABLED: 'true' });
+    demo = t.app.get(
+      (await import('../src/demo/demo-reset.service.js')).DemoResetService,
+    );
+  });
+  afterAll(() => t.close());
+  beforeEach(() => t.reset());
+
+  it("clears the demo company's payments and refunds, and the accepted quote is unpaid again", async () => {
+    const { server, prisma, fake } = t;
+    expect(await demo.resetIfDue(NOW)).toBe(true);
+    const link = () =>
+      request(server).get('/v1/public/demo/links/progress').expect(200);
+    const view = async (token: string) =>
+      (await request(server).get(`/v1/public/links/${token}`).expect(200)).body;
+    const { token } = (await link()).body as { token: string };
+    expect((await view(token)).payment.status).toBe('unpaid');
+
+    const order = (await openOrder(server, token).expect(200)).body as {
+      orderId: string;
+      amount: number;
+    };
+    await confirmPayment(server, token, {
+      paymentKey: fake.approve(order.orderId, order.amount),
+      orderId: order.orderId,
+      amount: order.amount,
+    }).expect(200);
+    expect((await view(token)).payment.status).toBe('paid');
+    const { owner } = await demoTokens(server);
+    const row = await prisma.payment.findFirstOrThrow({
+      select: { version: { select: { quoteId: true, versionNo: true } } },
+    });
+    await request(server)
+      .post(
+        `/v1/quotes/${row.version.quoteId}/versions/${row.version.versionNo}/payment/refunds`,
+      )
+      .set(bearer(owner))
+      .set('Idempotency-Key', crypto.randomUUID())
+      .send({ amount: 1000, reason: '시연' })
+      .expect(201);
+    expect(await prisma.payment.count()).toBe(1);
+    expect(await prisma.paymentRefund.count()).toBe(1);
+
+    expect(await demo.resetIfDue(TOMORROW)).toBe(true);
+
+    expect(await prisma.payment.count()).toBe(0);
+    expect(await prisma.paymentRefund.count()).toBe(0);
+    const fresh = (await link()).body as { token: string };
+    expect((await view(fresh.token)).payment.status).toBe('unpaid');
   });
 });

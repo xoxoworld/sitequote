@@ -5,7 +5,7 @@ import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb } from '../tenancy/tenant-db.js';
 import type { QuoteAction } from '../quotes/quote-state.js';
 import type { TenantTx } from '../tenancy/tenant-db.js';
-import { kindFor, pickRecipients } from './recipients.js';
+import { kindFor, paymentRecipients, pickRecipients } from './recipients.js';
 
 export type TransitionEvent = {
   tenantId: string;
@@ -164,13 +164,7 @@ export class NotificationsService {
           ).map((u) => u.id)
         : [];
     const approverId = kind.startsWith('customer_')
-      ? ((
-          await tx.quoteTransition.findFirst({
-            where: { versionId: e.versionId, action: 'approve' },
-            orderBy: { createdAt: 'desc' },
-            select: { actorId: true },
-          })
-        )?.actorId ?? null)
+      ? await this.approverOf(tx, e.versionId)
       : null;
     const recipients = pickRecipients({
       action: e.action,
@@ -191,5 +185,51 @@ export class NotificationsService {
       });
     }
     return recipients;
+  }
+
+  /** A deposit paid or refunded (stage 9): the author and the approver, minus the actor. */
+  async recordPayment(
+    tx: TenantTx,
+    e: {
+      tenantId: string;
+      versionId: string;
+      kind: 'payment_completed' | 'payment_refunded';
+      actorId: string | null;
+    },
+  ): Promise<string[]> {
+    const version = await tx.quoteVersion.findFirstOrThrow({
+      where: { id: e.versionId },
+      select: { authorId: true },
+    });
+    const recipients = paymentRecipients({
+      authorId: version.authorId,
+      approverId: await this.approverOf(tx, e.versionId),
+      actorId: e.actorId,
+    });
+    if (recipients.length > 0) {
+      await tx.notification.createMany({
+        data: recipients.map((recipientId) => ({
+          tenantId: e.tenantId,
+          recipientId,
+          kind: e.kind,
+          versionId: e.versionId,
+          actorId: e.actorId,
+        })),
+      });
+    }
+    return recipients;
+  }
+
+  /** Who last approved the version, or null. */
+  private async approverOf(
+    tx: TenantTx,
+    versionId: string,
+  ): Promise<string | null> {
+    const approval = await tx.quoteTransition.findFirst({
+      where: { versionId, action: 'approve' },
+      orderBy: { createdAt: 'desc' },
+      select: { actorId: true },
+    });
+    return approval?.actorId ?? null;
   }
 }

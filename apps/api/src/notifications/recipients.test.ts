@@ -1,4 +1,4 @@
-import { kindFor, pickRecipients } from './recipients.js';
+import { kindFor, paymentRecipients, pickRecipients } from './recipients.js';
 
 const reviewers = ['owner', 'manager'];
 const base = { authorId: 'est', approverId: null, reviewers };
@@ -87,5 +87,25 @@ describe('pickRecipients', () => {
     expect(
       pickRecipients({ ...base, action: 'send', actorId: 'manager' }),
     ).toEqual([]);
+  });
+});
+
+describe('paymentRecipients', () => {
+  it('goes to the author and the approver', () => {
+    expect(
+      paymentRecipients({ authorId: 'est', approverId: 'mgr', actorId: null }),
+    ).toEqual(['est', 'mgr']);
+  });
+
+  it('never to the actor, and each person once', () => {
+    expect(
+      paymentRecipients({ authorId: 'mgr', approverId: 'mgr', actorId: null }),
+    ).toEqual(['mgr']);
+    expect(
+      paymentRecipients({ authorId: 'est', approverId: 'mgr', actorId: 'mgr' }),
+    ).toEqual(['est']);
+    expect(
+      paymentRecipients({ authorId: 'est', approverId: null, actorId: null }),
+    ).toEqual(['est']);
   });
 });

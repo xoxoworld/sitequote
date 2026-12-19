@@ -223,6 +223,22 @@ describe('stage 4: sending to the customer', () => {
     expect(allowedActions(withdrawn, manager, 2, '2027-01-11')).toEqual([]);
   });
 
+  it('refund is offered on an accepted version to owners and managers while refundable', () => {
+    const accepted = { status: 'accepted' as const, authorId: 'e' };
+    const owner = { id: 'o', role: 'owner' as const };
+    const estimator = { id: 'e', role: 'estimator' as const };
+    expect(allowedActions(accepted, manager, 2, '2027-01-10', true)).toEqual([
+      'refund',
+    ]);
+    expect(allowedActions(accepted, owner, 2, '2027-01-10', true)).toEqual([
+      'refund',
+    ]);
+    expect(allowedActions(accepted, estimator, 2, '2027-01-10', true)).toEqual(
+      [],
+    );
+    expect(allowedActions(accepted, manager, 2, '2027-01-10')).toEqual([]);
+  });
+
   it('new versions start from ready_to_send, withdrawn, changes_requested and expired only', () => {
     const yes = [
       'ready_to_send',

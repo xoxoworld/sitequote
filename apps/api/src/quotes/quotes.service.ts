@@ -21,12 +21,15 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { NotificationBus } from '../notifications/notification-bus.js';
 import type { Principal } from '../auth/principal.js';
 import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
+import { refundable, staffDeposit } from '../payments/payment-views.js';
+import { TossClient } from '../payments/toss.client.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
 import {
   computeTotals,
   MoneyError,
   type Page,
   type QuoteDetail,
+  type DepositView,
   type QuoteListItem,
   type VersionSummary,
   type VersionView,
@@ -72,6 +75,7 @@ export class QuotesService {
     private readonly documents: DocumentsService,
     private readonly notifications: NotificationsService,
     private readonly bus: NotificationBus,
+    private readonly toss: TossClient,
   ) {}
 
   /** Numbers the quote and opens version 1 as the caller's draft. */
@@ -186,7 +190,8 @@ export class QuotesService {
   }
 
   async get(actor: Principal, id: string): Promise<QuoteDetail<Date>> {
-    const quote = await this.tenantDb.for(actor.tenantId).quote.findUnique({
+    const db = this.tenantDb.for(actor.tenantId);
+    const quote = await db.quote.findUnique({
       where: { id },
       select: {
         id: true,
@@ -208,7 +213,11 @@ export class QuotesService {
     if (!quote) throw new NotFoundException();
     return {
       ...quote,
-      versions: quote.versions.map(versionSummary),
+      versions: await Promise.all(
+        quote.versions.map(async (v) =>
+          versionSummary(v, await this.deposit(db, v)),
+        ),
+      ),
       canStartNewVersion: canStartNewVersionFrom(quote.versions.at(-1)!.status),
     };
   }
@@ -613,13 +622,25 @@ export class QuotesService {
     return version;
   }
 
+  /** The staff view of the deposit: accepted versions only, while payments are on. */
+  private async deposit(
+    db: Pick<TenantTx, 'payment' | 'paymentRefund'>,
+    version: { id: string; status: QuoteStatus; total: bigint },
+  ): Promise<DepositView<Date> | null> {
+    if (!this.toss.enabled || version.status !== 'accepted') return null;
+    return staffDeposit(db, version);
+  }
+
   /** Owners plus managers: whether a sole owner may approve their own version. */
   private countApprovers(db: Pick<TenantTx, 'user'>): Promise<number> {
     return db.user.count({ where: { role: { in: ['owner', 'manager'] } } });
   }
 
   private async readVersion(
-    db: Pick<TenantTx, 'quoteVersion' | 'user' | 'quoteSnapshot'>,
+    db: Pick<
+      TenantTx,
+      'quoteVersion' | 'user' | 'quoteSnapshot' | 'payment' | 'paymentRefund'
+    >,
     actor: Principal,
     quoteId: string,
     versionNo: number,
@@ -636,8 +657,9 @@ export class QuotesService {
       },
     });
     if (!version) throw new NotFoundException();
+    const deposit = await this.deposit(db, version);
     return {
-      ...versionSummary(version),
+      ...versionSummary(version, deposit),
       items: version.items.map(itemView),
       history: version.transitions.map(historyView),
       allowedActions: allowedActions(
@@ -645,6 +667,7 @@ export class QuotesService {
         actor,
         await this.countApprovers(db),
         seoulDate(new Date()),
+        refundable(deposit),
       ),
       pdf: await pdfState(db, version.id),
     };
