@@ -1,9 +1,9 @@
 "use client";
 
 import type { DepositView, RefundView } from "@sitequote/shared";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { refundDeposit } from "@/app/(staff)/quotes/[id]/actions";
-import { depositLabel } from "@/lib/deposit";
+import { depositLabel, refundKey, type RefundAttempt } from "@/lib/deposit";
 import { formatDateTime, formatWon } from "@/lib/format";
 import styles from "./DepositStaffPanel.module.css";
 
@@ -25,16 +25,16 @@ export function DepositStaffPanel(props: {
   const balance = deposit.amount - deposit.refundedAmount;
   const refundable = props.canRefund && balance > 0 && deposit.status !== "unpaid" && deposit.status !== "processing";
   const [step, setStep] = useState<"closed" | "form" | "confirm">("closed");
-  // Made when the form opens, not on render: a double submit reuses it; the next refund, or an
-  // edited amount or reason, gets a new one (the API refuses one key with another body).
-  const [key, setKey] = useState("");
+  // The last submit of this form: its key is reused while the body is unchanged (a retry or a
+  // double click), and dropped when the form opens again. A ref, so a second click sees it at once.
+  const last = useRef<RefundAttempt | null>(null);
   const [amount, setAmount] = useState(String(balance));
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const open = () => {
-    setKey(crypto.randomUUID());
+    last.current = null;
     setAmount(String(balance));
     setReason("");
     setMessage(null);
@@ -45,9 +45,12 @@ export function DepositStaffPanel(props: {
 
   const submit = () =>
     startTransition(async () => {
+      const body = { amount: value, reason: reason.trim() };
+      const key = refundKey(last.current, body.amount, body.reason, () => crypto.randomUUID());
+      last.current = { ...body, key };
       const form = new FormData();
       form.set("amount", amount);
-      form.set("reason", reason.trim());
+      form.set("reason", body.reason);
       form.set("key", key);
       const error = await refundDeposit(props.quoteId, props.versionNo, form);
       setMessage(error);
@@ -129,24 +132,12 @@ export function DepositStaffPanel(props: {
               step={1}
               required
               value={amount}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                setKey(crypto.randomUUID());
-              }}
+              onChange={(e) => setAmount(e.target.value)}
             />
           </label>
           <label>
             <span>환불 사유</span>
-            <input
-              type="text"
-              required
-              maxLength={200}
-              value={reason}
-              onChange={(e) => {
-                setReason(e.target.value);
-                setKey(crypto.randomUUID());
-              }}
-            />
+            <input type="text" required maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className={styles.buttons}>
             <button type="submit" disabled={!valid}>

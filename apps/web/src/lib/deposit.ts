@@ -32,3 +32,20 @@ export function tossWindowMessage(error: unknown): string {
       : null;
   return code ? tossFailMessage(code) : "결제창을 열지 못했습니다. 다시 시도해 주세요.";
 }
+
+/** What a staff refund was last submitted with, and the Idempotency-Key it carried. */
+export type RefundAttempt = { amount: number; reason: string; key: string };
+
+/**
+ * The key for a refund submit: the last key again when the body is unchanged (a retry after a
+ * lost answer must not refund twice), a new one when it changed (the API refuses one key with
+ * another body).
+ */
+export function refundKey(
+  last: RefundAttempt | null,
+  amount: number,
+  reason: string,
+  make: () => string,
+): string {
+  return last && last.amount === amount && last.reason === reason ? last.key : make();
+}

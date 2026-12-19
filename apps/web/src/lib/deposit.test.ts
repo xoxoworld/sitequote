@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { depositLabel, tossFailMessage, tossWindowMessage } from "./deposit";
+import { depositLabel, refundKey, tossFailMessage, tossWindowMessage } from "./deposit";
 
 it("names the five statuses", () => {
   expect(depositLabel("unpaid")).toBe("결제 대기");
@@ -22,4 +22,13 @@ it("a closed Toss window says cancelled; an error without a code says it could n
   expect(tossWindowMessage({ code: "INVALID_CARD_NUMBER" })).toBe("결제하지 못했습니다. 다시 시도해 주세요.");
   expect(tossWindowMessage(new Error("network"))).toBe("결제창을 열지 못했습니다. 다시 시도해 주세요.");
   expect(tossWindowMessage(undefined)).toBe("결제창을 열지 못했습니다. 다시 시도해 주세요.");
+});
+
+it("reuses the refund key for the same body and makes a new one when it changed", () => {
+  const make = () => "new";
+  expect(refundKey(null, 100, "사유", make)).toBe("new");
+  const last = { amount: 100, reason: "사유", key: "k1" };
+  expect(refundKey(last, 100, "사유", make)).toBe("k1");
+  expect(refundKey(last, 200, "사유", make)).toBe("new");
+  expect(refundKey(last, 100, "다른 사유", make)).toBe("new");
 });
