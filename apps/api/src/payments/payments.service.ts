@@ -434,7 +434,9 @@ export class PaymentsService {
   /**
    * A refund still `requested` a day on is not sent again (Toss keeps a key's answer only 15
    * days; a later re-send could cancel twice): it is failed REFUND_UNRESOLVED, which frees the
-   * payment for new refunds, and Toss's current state records whatever it did cancel.
+   * payment for new refunds, and Toss's current state records whatever it did cancel. Without an
+   * answer to that lookup it stays `requested` (not re-sent) for the next sweep: nothing else
+   * would re-read the payment.
    */
   async giveUpRefund(refundId: string): Promise<void> {
     const found = await this.prisma.paymentRefund.findFirst({
@@ -443,6 +445,13 @@ export class PaymentsService {
     });
     if (!found) return;
     const { payment } = found;
+    const now = await this.toss.getPayment(payment.paymentKey!);
+    if (!now.ok) {
+      this.logger.warn(
+        `reconcile ${payment.orderId} refund: no lookup to give up`,
+      );
+      return;
+    }
     const failed = await this.tenantDb
       .for(payment.tenantId)
       .$transaction(async (tx) => {
@@ -456,7 +465,7 @@ export class PaymentsService {
       });
     if (!failed) return;
     this.logger.error(`refund ${payment.orderId} ${refundId} unresolved`);
-    await this.syncAfterRefund(payment, 'reconcile');
+    await this.sync(payment, now.value, 'reconcile');
   }
 
   /**

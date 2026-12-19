@@ -403,6 +403,17 @@ describe('staff deposit view and refunds', () => {
       reason: '응답 유실',
     }).expect(202);
 
+    // No answer to the lookup: the refund is kept (not failed, not re-sent) for the next sweep.
+    fake.failNext('server', `/v1/payments/${a.paymentKey}`);
+    await reconcile.run(later(25 * 60));
+    expect(cancels()).toHaveLength(1);
+    expect(
+      await prisma.paymentRefund.findMany({
+        select: { source: true, status: true },
+      }),
+    ).toEqual([{ source: 'staff', status: 'requested' }]);
+    expect(await audits('payment.refund_failed')).toBe(0);
+
     await reconcile.run(later(25 * 60));
     expect(cancels()).toHaveLength(1);
     expect(
