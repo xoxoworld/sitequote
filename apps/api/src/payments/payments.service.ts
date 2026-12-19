@@ -203,26 +203,36 @@ export class PaymentsService {
   ): Promise<PublicDeposit<Date>> {
     const link = await this.acceptedLink(token);
     const db = this.tenantDb.for(link.tenantId);
-    const step = await db.$transaction(async (tx) => {
-      await this.tenantDb.lockVersion(tx, link.versionId);
-      const payment = await tx.payment.findFirst({
-        where: { orderId: i.orderId, versionId: link.versionId },
+    const claim = () =>
+      db.$transaction(async (tx) => {
+        await this.tenantDb.lockVersion(tx, link.versionId);
+        const payment = await tx.payment.findFirst({
+          where: { orderId: i.orderId, versionId: link.versionId },
+        });
+        if (!payment) throw new NotFoundException();
+        if (BigInt(i.amount) !== payment.amount)
+          throw paymentError(
+            BadRequestException,
+            'AMOUNT_MISMATCH',
+            'The amount differs from the order',
+          );
+        if (payment.status !== 'ready')
+          return { settled: true as const, payment };
+        await tx.payment.updateMany({
+          where: { id: payment.id, status: 'ready' },
+          data: { status: 'confirming', confirmingSince: new Date() },
+        });
+        return { settled: false as const, payment };
       });
-      if (!payment) throw new NotFoundException();
-      if (BigInt(i.amount) !== payment.amount)
-        throw paymentError(
-          BadRequestException,
-          'AMOUNT_MISMATCH',
-          'The amount differs from the order',
-        );
-      if (payment.status !== 'ready')
-        return { settled: true as const, payment };
-      await tx.payment.updateMany({
-        where: { id: payment.id, status: 'ready' },
-        data: { status: 'confirming', confirmingSince: new Date() },
-      });
-      return { settled: false as const, payment };
-    });
+    let step = await claim();
+    if (step.settled && step.payment.status === 'confirming') {
+      const row = await this.waitForOther(db, step.payment.id);
+      // A bogus paymentKey's confirm puts the order back to `ready`: this one claims it once more.
+      step =
+        row.status === 'ready'
+          ? await claim()
+          : { settled: true as const, payment: row };
+    }
     if (step.settled) {
       const row =
         step.payment.status === 'confirming'

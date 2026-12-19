@@ -214,6 +214,33 @@ describe('customer deposit payment', () => {
     ).toMatchObject({ status: 'done', paymentKey });
   });
 
+  it('a real confirm waiting on a bogus one that puts the order back to ready confirms it itself', async () => {
+    const { token, orderId, paymentKey } = await authorised();
+    // A bogus confirm in flight: the order is confirming until Toss answers NOT_FOUND_PAYMENT.
+    await prisma.payment.update({
+      where: { orderId },
+      data: { status: 'confirming', confirmingSince: new Date() },
+    });
+    // .then sends it now (supertest sends lazily).
+    const real = confirm(token, { paymentKey, orderId, amount: DEPOSIT }).then(
+      (r) => r,
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    await prisma.payment.update({
+      where: { orderId },
+      data: { status: 'ready', confirmingSince: null },
+    });
+    const res = await real;
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('paid');
+    expect(confirmCalls().map((c) => c.idempotencyKey)).toEqual([
+      `${orderId}:${paymentKey}`,
+    ]);
+    expect(
+      await prisma.payment.findUniqueOrThrow({ where: { orderId } }),
+    ).toMatchObject({ status: 'done', paymentKey });
+  });
+
   it('an unknown outcome (timeout) is 202 processing and blocks a new order', async () => {
     const { token, orderId, paymentKey } = await authorised();
     fake.failNext('timeout');
