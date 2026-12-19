@@ -227,13 +227,12 @@ export class PaymentsService {
     let step = await claim();
     if (step.settled && step.payment.status === 'confirming') {
       const row = await this.waitForOther(db, step.payment.id);
+      if (row.status !== 'ready') return this.answer(link, row, i.paymentKey);
       // A bogus paymentKey's confirm puts the order back to `ready`: this one claims it once more.
-      step =
-        row.status === 'ready'
-          ? await claim()
-          : { settled: true as const, payment: row };
+      step = await claim();
     }
     if (step.settled) {
+      // After a re-claim: a third confirm took the order meanwhile; one wait for it.
       const row =
         step.payment.status === 'confirming'
           ? await this.waitForOther(db, step.payment.id)

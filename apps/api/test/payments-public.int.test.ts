@@ -221,16 +221,29 @@ describe('customer deposit payment', () => {
       where: { orderId },
       data: { status: 'confirming', confirmingSince: new Date() },
     });
-    // .then sends it now (supertest sends lazily).
-    const real = confirm(token, { paymentKey, orderId, amount: DEPOSIT }).then(
-      (r) => r,
-    );
-    await new Promise((r) => setTimeout(r, 300));
-    await prisma.payment.update({
-      where: { orderId },
-      data: { status: 'ready', confirmingSince: null },
-    });
-    const res = await real;
+    // The bogus confirm ends (R8: back to ready) exactly while the real one waits for it.
+    const { PaymentsService: S } =
+      await import('../src/payments/payments.service.js');
+    const service = app.get<PaymentsService>(S) as unknown as {
+      waitForOther: (db: unknown, id: string) => Promise<unknown>;
+    };
+    const wait = service.waitForOther.bind(service);
+    const spy = vi
+      .spyOn(service, 'waitForOther')
+      .mockImplementationOnce(async (db, id) => {
+        await prisma.payment.update({
+          where: { orderId },
+          data: { status: 'ready', confirmingSince: null },
+        });
+        return wait(db, id);
+      });
+    let res;
+    try {
+      res = await confirm(token, { paymentKey, orderId, amount: DEPOSIT });
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('paid');
     expect(confirmCalls().map((c) => c.idempotencyKey)).toEqual([
