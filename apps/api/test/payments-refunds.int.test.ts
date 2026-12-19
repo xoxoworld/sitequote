@@ -395,6 +395,32 @@ describe('staff deposit view and refunds', () => {
     expect(next.body.refundedAmount).toBe(100_000);
   });
 
+  it('a refund is re-sent at 23 h 59 min and given up at exactly 24 h', async () => {
+    const a = await paid();
+    fake.failNext('uncancelled', '/cancel');
+    await refund(a.owner.accessToken, a.quoteId, {
+      amount: 100_000,
+      reason: '경계',
+    }).expect(202);
+    const { createdAt } = await prisma.paymentRefund.findFirstOrThrow();
+    const at = (minutes: number) =>
+      new Date(createdAt.getTime() + minutes * MINUTE);
+
+    fake.failNext('uncancelled', '/cancel');
+    expect(await reconcile.run(at(24 * 60 - 1))).toMatchObject({ refunds: 1 });
+    expect(cancels()).toHaveLength(2);
+    expect((await prisma.paymentRefund.findFirstOrThrow()).status).toBe(
+      'requested',
+    );
+
+    expect(await reconcile.run(at(24 * 60))).toMatchObject({ refunds: 0 });
+    expect(cancels()).toHaveLength(2);
+    expect(await prisma.paymentRefund.findFirstOrThrow()).toMatchObject({
+      status: 'failed',
+      lastError: 'REFUND_UNRESOLVED',
+    });
+  });
+
   it('a refund given up after 24 h records what Toss did as an external refund', async () => {
     const a = await paid();
     fake.failNext('lost', '/cancel');
