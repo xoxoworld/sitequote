@@ -164,6 +164,26 @@ describe('TossClient (against the fake)', () => {
     ).toMatchObject({ ok: false, kind: 'rejected', status: 409 });
   });
 
+  it.each([
+    [401, 'UNAUTHORIZED_KEY'],
+    [403, 'API_KEY_ACCESS_DENIED'],
+    [400, 'INVALID_API_KEY'],
+    [403, 'INCORRECT_BASIC_AUTH_FORMAT'],
+  ])(
+    'our key being refused (%i %s) is unknown, not a rejected payment',
+    async (status, code) => {
+      expect(
+        await answered(status, `{"code":"${code}","message":"x"}`),
+      ).toEqual({ ok: false, kind: 'unknown', reason: 'config' });
+    },
+  );
+
+  it('another 403 stays rejected', async () => {
+    expect(
+      await answered(403, '{"code":"FORBIDDEN_REQUEST","message":"x"}'),
+    ).toMatchObject({ ok: false, kind: 'rejected', status: 403 });
+  });
+
   it('a 429 is unknown', async () => {
     expect(
       await answered(429, '{"code":"TOO_MANY_REQUESTS","message":"x"}'),
