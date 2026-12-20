@@ -39,12 +39,21 @@ export type TossResult<T> =
       code: string;
       message: string;
     }
-  | { ok: false; kind: 'unknown'; reason: 'timeout' | 'network' | 'server' };
+  | {
+      ok: false;
+      kind: 'unknown';
+      reason: 'timeout' | 'network' | 'server' | 'config';
+    };
+
+/** Toss refusing our secret key itself (wrong key, IP not on its allowlist), not the payment. */
+const KEY_REFUSED = new Set(['UNAUTHORIZED_KEY', 'API_KEY_ACCESS_DENIED']);
 
 /**
  * The only code that talks to Toss Payments. Never throws: a 4xx is `rejected` (Toss said no),
  * a 5xx, 429, a 409 for a request still in progress, a success without a payment, a timeout or a
- * network failure is `unknown` (the outcome is not known; reconcile decides).
+ * network failure is `unknown` (the outcome is not known; reconcile decides). So is Toss refusing
+ * our own secret key (`config`): the payment was never judged, and reconcile retries once the key
+ * or its IP allowlist is fixed.
  */
 @Injectable()
 export class TossClient implements OnModuleInit {
@@ -187,6 +196,15 @@ export class TossClient implements OnModuleInit {
           { ok: false, kind: 'unknown', reason: 'server' },
           `${res.status} ${code}`,
         );
+      if (KEY_REFUSED.has(code)) {
+        this.logger.error(
+          `${op} ${ref}: Toss refused our secret key (${res.status} ${code}); check TOSS_SECRET_KEY and the key's IP allowlist`,
+        );
+        return done(
+          { ok: false, kind: 'unknown', reason: 'config' },
+          `${res.status} ${code}`,
+        );
+      }
       return done(
         {
           ok: false,
