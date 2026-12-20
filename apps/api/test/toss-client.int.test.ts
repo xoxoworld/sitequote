@@ -167,6 +167,8 @@ describe('TossClient (against the fake)', () => {
   it.each([
     [401, 'UNAUTHORIZED_KEY'],
     [403, 'API_KEY_ACCESS_DENIED'],
+    [400, 'INVALID_API_KEY'],
+    [403, 'INCORRECT_BASIC_AUTH_FORMAT'],
   ])(
     'our key being refused (%i %s) is unknown, not a rejected payment',
     async (status, code) => {

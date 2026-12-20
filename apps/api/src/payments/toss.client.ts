@@ -46,7 +46,12 @@ export type TossResult<T> =
     };
 
 /** Toss refusing our secret key itself (wrong key, IP not on its allowlist), not the payment. */
-const KEY_REFUSED = new Set(['UNAUTHORIZED_KEY', 'API_KEY_ACCESS_DENIED']);
+const KEY_REFUSED = new Set([
+  'UNAUTHORIZED_KEY',
+  'API_KEY_ACCESS_DENIED',
+  'INVALID_API_KEY',
+  'INCORRECT_BASIC_AUTH_FORMAT',
+]);
 
 /**
  * The only code that talks to Toss Payments. Never throws: a 4xx is `rejected` (Toss said no),
