@@ -33,6 +33,8 @@ export function DepositPanel({ token, deposit }: { token: string; deposit: Publi
           customerName: order.customerName,
           successUrl: `${base}/success`,
           failUrl: `${base}/fail`,
+          // Payment runs on test keys only; without this the window still asks for a real card app.
+          sandbox: { paymentResult: "SUCCESS" },
         });
       } catch (error) {
         // Closing the window without paying also lands here (or on the fail page): nothing was charged.
