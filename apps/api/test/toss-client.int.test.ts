@@ -167,11 +167,14 @@ describe('TossClient (against the fake)', () => {
   it.each([
     [401, 'UNAUTHORIZED_KEY'],
     [403, 'API_KEY_ACCESS_DENIED'],
-  ])('our key being refused (%i %s) is unknown, not a rejected payment', async (status, code) => {
-    expect(
-      await answered(status, `{"code":"${code}","message":"x"}`),
-    ).toEqual({ ok: false, kind: 'unknown', reason: 'config' });
-  });
+  ])(
+    'our key being refused (%i %s) is unknown, not a rejected payment',
+    async (status, code) => {
+      expect(
+        await answered(status, `{"code":"${code}","message":"x"}`),
+      ).toEqual({ ok: false, kind: 'unknown', reason: 'config' });
+    },
+  );
 
   it('another 403 stays rejected', async () => {
     expect(
