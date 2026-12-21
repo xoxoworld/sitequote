@@ -194,6 +194,8 @@ export type PublicQuoteView<D = string> = {
   progress: PublicProgressView<D> | null;
   /** The deposit; null while payments are off or the quote is not accepted. */
   payment: PublicDeposit<D> | null;
+  /** Progress claims; null while billing is off or not answering, or before acceptance. */
+  billing: PublicBilling<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -371,3 +373,21 @@ export type BillingView<D = string> =
       allowedActions: BillingAction[];
     }
   | { available: false };
+
+/** A claim round as the customer sees it: no canceled rounds, nothing staff-only. Won. */
+export type PublicBillingClaim<D = string> = {
+  round: number;
+  status: 'issued' | 'paid';
+  gross: number;
+  depositDeduction: number;
+  amountDue: number;
+  createdAt: D;
+  paidAt: D | null;
+  lines: BillingLineView[];
+};
+
+export type PublicBilling<D = string> = {
+  summary: { contractTotal: number; claimedGross: number; paidAmount: number };
+  /** Newest first. */
+  claims: PublicBillingClaim<D>[];
+};

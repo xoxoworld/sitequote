@@ -3,6 +3,7 @@ import type {
   BillingClaimView,
   BillingSummaryView,
   BillingView,
+  PublicBilling,
 } from '@sitequote/shared';
 import type { Role } from '../generated/prisma/enums.js';
 import { won } from '../quotes/quote-views.js';
@@ -97,5 +98,29 @@ export function staffBillingView(
       .reverse()
       .map((c) => claimView(c, actions.claims.get(c.id) ?? [])),
     allowedActions: actions.version,
+  };
+}
+
+/** The customer's view, built field by field: canceled rounds and staff fields never leave. */
+export function publicBilling(
+  list: BillingList,
+  version: { total: bigint },
+): PublicBilling<Date> {
+  const { contractTotal, claimedGross, paidAmount } = summaryOf(list, version);
+  return {
+    summary: { contractTotal, claimedGross, paidAmount },
+    claims: list.claims
+      .filter((c) => c.status !== 'canceled')
+      .reverse()
+      .map((c) => ({
+        round: c.round,
+        status: c.status as 'issued' | 'paid',
+        gross: c.gross,
+        depositDeduction: c.depositDeduction,
+        amountDue: c.amountDue,
+        createdAt: new Date(c.createdAt),
+        paidAt: c.paidAt ? new Date(c.paidAt) : null,
+        lines: claimView(c, []).lines,
+      })),
   };
 }

@@ -1,5 +1,9 @@
 import type { BillingClaim } from './billing.client.js';
-import { billingActions, staffBillingView } from './billing-views.js';
+import {
+  billingActions,
+  publicBilling,
+  staffBillingView,
+} from './billing-views.js';
 
 const claim = (
   round: number,
@@ -78,5 +82,28 @@ describe('staffBillingView', () => {
     );
     expect(two.available && two.claims.map((c) => c.round)).toEqual([2, 1]);
     expect(two.available && 'createdBy' in two.claims[0]!).toBe(false);
+  });
+});
+
+describe('publicBilling', () => {
+  it('drops canceled rounds and every staff-only field; newest first', () => {
+    const view = publicBilling(
+      {
+        summary: null,
+        claims: [claim(1, 'paid'), claim(2, 'canceled'), claim(3, 'issued')],
+      },
+      { total: 1_100_000n },
+    );
+    expect(view.summary).toEqual({
+      contractTotal: 1_100_000,
+      claimedGross: 0,
+      paidAmount: 0,
+    });
+    expect(view.claims.map((c) => [c.round, c.status])).toEqual([
+      [3, 'issued'],
+      [1, 'paid'],
+    ]);
+    for (const key of ['id', 'createdBy', 'cancelReason', 'canceledAt'])
+      expect(key in view.claims[0]!).toBe(false);
   });
 });
