@@ -30,12 +30,16 @@ export async function startFakeBilling(secret) {
   const sockets = new Set();
   let delayMs = 0;
   let failure = null;
+  let lose = false;
 
   const fake = {
     url: '',
     calls,
     setDelay(ms) {
       delayMs = ms;
+    },
+    loseNext() {
+      lose = true;
     },
     failNext(status, code = 'internal') {
       failure = { status, code };
@@ -47,6 +51,7 @@ export async function startFakeBilling(secret) {
       calls.length = 0;
       delayMs = 0;
       failure = null;
+      lose = false;
     },
     async close() {
       for (const s of sockets) s.destroy();
@@ -79,6 +84,17 @@ export async function startFakeBilling(secret) {
         ? [200, saved.claim]
         : err(422, 'idempotency_conflict', '같은 키에 다른 요청입니다');
     const { contract, trades, depositHeld } = body;
+    // Billing's Bean Validation on TradeDto: @NotBlank @Size(max = 100) name, 1..200 trades.
+    if (
+      !Array.isArray(trades) ||
+      trades.length === 0 ||
+      trades.length > 200 ||
+      trades.some(
+        (t) =>
+          typeof t.name !== 'string' || !t.name.trim() || t.name.length > 100,
+      )
+    )
+      return err(400, 'invalid_request', '요청 형식이 올바르지 않습니다');
     const traded = trades.reduce((s, t) => s + t.amount, 0);
     if (traded !== contract.supply)
       return err(400, 'trades_mismatch', '공종 금액 합이 계약과 다릅니다');
@@ -261,6 +277,11 @@ export async function startFakeBilling(secret) {
     if (!result)
       return json(res, 404, { code: 'not_found', message: 'no route' });
     const [status, payload] = result;
+    // 'lost': billing did the work, but the answer never arrives (a timeout on sitequote's side).
+    if (lose) {
+      lose = false;
+      return res.destroy();
+    }
     if (status === 204) {
       res.writeHead(204);
       return res.end();

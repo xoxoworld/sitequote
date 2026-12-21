@@ -115,6 +115,20 @@ describe('staff billing api', () => {
     expect(await auditCount('billing.claim_created')).toBe(1);
   });
 
+  it('a claim billing saved but whose answer was lost is audited on the retry, once', async () => {
+    const q = await acceptedQuote(b.server, { items: ITEMS });
+    await setPercent(q, (await stepIds(q))[0]!, 100);
+    const key = randomUUID();
+    b.fake.loseNext();
+    await create(q, key).expect(503);
+    expect(await auditCount('billing.claim_created')).toBe(0);
+    const again = await create(q, key).expect(200);
+    expect(again.body.round).toBe(1);
+    expect(await auditCount('billing.claim_created')).toBe(1);
+    await create(q, key).expect(200);
+    expect(await auditCount('billing.claim_created')).toBe(1);
+  });
+
   it('roles: an estimator reads but cannot create, mark paid or cancel; a missing key is 400', async () => {
     const q = await acceptedQuote(b.server, { items: ITEMS });
     await setPercent(q, (await stepIds(q))[0]!, 100);
@@ -190,6 +204,20 @@ describe('staff billing api', () => {
     );
     await setPercent(q, (await stepIds(q))[0]!, 100);
     b.fake.failNext(400, 'trades_mismatch');
+    expect((await create(q).expect(400)).body.message).toBe(
+      '공정 금액이 견적 공급가액과 맞지 않습니다',
+    );
+  });
+
+  it('an item named only with spaces: no blank step, and a claim says the amounts do not match', async () => {
+    const q = await acceptedQuote(b.server, {
+      items: [...ITEMS, item('   ', 100_000)],
+    });
+    const steps = await b.prisma.progressStep.findMany({
+      where: { version: { quoteId: q.quoteId } },
+    });
+    expect(steps.map((s) => s.name).sort()).toEqual(['골조', '철거']);
+    await setPercent(q, (await stepIds(q))[0]!, 100);
     expect((await create(q).expect(400)).body.message).toBe(
       '공정 금액이 견적 공급가액과 맞지 않습니다',
     );

@@ -19,6 +19,15 @@ describe('groupSteps', () => {
 });
 
 describe('groupStepAmounts', () => {
+  it('a name that is only spaces makes no step', () => {
+    expect(
+      groupStepAmounts([
+        { name: '   ', amount: 100n },
+        { name: '철거', amount: 20n },
+      ]),
+    ).toEqual([{ name: '철거', amount: 20n }]);
+  });
+
   it('sums each trade name’s amounts, in groupSteps order', () => {
     expect(
       groupStepAmounts([

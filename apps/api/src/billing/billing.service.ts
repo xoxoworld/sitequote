@@ -93,7 +93,13 @@ export class BillingService {
     );
     const claim = this.settle(res, 'create');
     const created = res.ok && res.status === 201;
-    if (created) await this.record(user, 'billing.claim_created', claim);
+    // A replay (200) may follow a first try whose answer was lost after billing saved the
+    // round: then nothing was audited yet. Audit once per round.
+    if (
+      created ||
+      !(await this.audited(user, 'billing.claim_created', claim.id))
+    )
+      await this.record(user, 'billing.claim_created', claim);
     // A new round is the latest and issued: managers may mark it paid or cancel it.
     return {
       claim: claimView(claim, ['mark_paid', 'cancel_claim']),
@@ -168,6 +174,20 @@ export class BillingService {
     const claim = list.claims.find((c) => c.id === claimId);
     if (!claim) throw new NotFoundException();
     return claim;
+  }
+
+  private async audited(
+    user: Principal,
+    action: AuditAction,
+    claimId: string,
+  ): Promise<boolean> {
+    const found = await this.tenantDb
+      .for(user.tenantId)
+      .auditLog.findFirst({
+        where: { action, targetId: claimId },
+        select: { id: true },
+      });
+    return found !== null;
   }
 
   private record(

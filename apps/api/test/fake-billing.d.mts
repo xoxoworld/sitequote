@@ -13,6 +13,8 @@ export interface FakeBilling {
   setDelay(ms: number): void;
   /** The next signed request gets this status and code instead of its answer. */
   failNext(status: number, code?: string): void;
+  /** The next signed request is done, but its connection drops before the answer. */
+  loseNext(): void;
   /** Forget every claim and call, and clear the delay and failure. */
   reset(): void;
   close(): Promise<void>;
