@@ -4,7 +4,10 @@ import { useRef, useState, useTransition } from "react";
 import { createClaim } from "@/app/(staff)/quotes/[id]/billing-actions";
 
 /** Asks once, then makes the next round from today's progress. One key per opened confirm. */
-export function CreateClaimButton(props: { quoteId: string; versionNo: number }) {
+export function CreateClaimButton(props: {
+  quoteId: string;
+  versionNo: number;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -17,7 +20,11 @@ export function CreateClaimButton(props: { quoteId: string; versionNo: number })
   };
   const submit = () =>
     startTransition(async () => {
-      const error = await createClaim(props.quoteId, props.versionNo, key.current);
+      const error = await createClaim(
+        props.quoteId,
+        props.versionNo,
+        key.current,
+      );
       setMessage(error);
       if (!error) setConfirming(false);
     });
@@ -27,10 +34,20 @@ export function CreateClaimButton(props: { quoteId: string; versionNo: number })
       {confirming ? (
         <span role="group" aria-label="기성 청구 확인">
           현재 진행률로 청구합니다. 만들까요?{" "}
-          <button type="button" className="button" disabled={pending} onClick={submit}>
+          <button
+            type="button"
+            className="button"
+            disabled={pending}
+            onClick={submit}
+          >
             {pending ? "만드는 중…" : "청구 만들기"}
           </button>{" "}
-          <button type="button" className="button-quiet" disabled={pending} onClick={() => setConfirming(false)}>
+          <button
+            type="button"
+            className="button-quiet"
+            disabled={pending}
+            onClick={() => setConfirming(false)}
+          >
             그만두기
           </button>
         </span>

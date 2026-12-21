@@ -10,7 +10,7 @@ export function CustomerBilling({ billing }: { billing: PublicBilling }) {
   return (
     <section className={styles.box} aria-labelledby="customer-billing-heading">
       <h2 id="customer-billing-heading">기성 청구</h2>
-      <p className="tabular">
+      <p className={styles.nums}>
         계약 총액 {formatWon(billing.summary.contractTotal)} · 청구 {formatWon(billing.summary.claimedGross)} · 입금{" "}
         {formatWon(billing.summary.paidAmount)}
       </p>
@@ -27,7 +27,7 @@ export function CustomerBilling({ billing }: { billing: PublicBilling }) {
                   <span className={styles.status}>{customerStatusLabel(c.status)}</span>
                 </summary>
                 <ClaimLines lines={c.lines} />
-                <p className="muted tabular">
+                <p className={`muted ${styles.nums}`}>
                   기성 금액 {formatWon(c.gross)}
                   {deduction && ` · ${deduction}`} → {formatWon(c.amountDue)}
                 </p>

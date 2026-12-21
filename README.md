@@ -341,3 +341,42 @@ sequenceDiagram
 3. Render의 `sitequote-api` 환경 변수에 `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY`를 넣습니다. 웹(Vercel)에는 새 값이 필요 없습니다(API가 클라이언트 키를 내려 줍니다).
 4. 개발자센터 웹훅 설정에 주소 `https://sitequote-api.onrender.com/v1/webhooks/toss`, 이벤트 `PAYMENT_STATUS_CHANGED`를 등록합니다. 웹훅은 웹을 거치지 않고 API로 바로 옵니다.
 5. 로컬에서 쓰려면 `.env`의 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` 주석을 풀고 테스트 키를 넣습니다. 웹훅은 로컬 주소로 올 수 없으니 성공 주소와 5분 점검이 그 몫을 합니다.
+
+## 기성 청구 (10단계)
+
+공사가 진행된 만큼 공사비를 회차별로 청구합니다(기성금). 청구 계산과 저장은 따로 만든 Spring Boot 서비스 [**sitequote-billing**](https://github.com/xoxoworld/sitequote-billing)이 맡고, sitequote API는 HMAC 서명으로 그 서비스를 부릅니다. sitequote는 청구를 따로 저장하지 않습니다(원본은 billing DB 하나). 설계: [`docs/superpowers/specs/2026-12-21-stage10-progress-billing-design.md`](docs/superpowers/specs/2026-12-21-stage10-progress-billing-design.md)
+
+![직원 화면의 기성 청구: 계약 총액 · 누적 기성 · 입금 요약, 2회차의 공종별 내역과 입금 확인 · 취소 버튼, 입금 완료된 1회차](docs/screenshots/billing-staff.png)
+
+```mermaid
+sequenceDiagram
+  participant W as 직원 화면
+  participant A as sitequote API
+  participant B as billing (Spring Boot)
+  W->>A: 기성 청구 만들기 (Idempotency-Key)
+  A->>A: 판 · 공정 금액 · 진행률 · 받은 계약금 읽기
+  A->>B: POST /internal/v1/claims (HMAC 서명, 같은 키)
+  B->>B: 판 잠금 → 회차 · 금액 계산 → 저장
+  B-->>A: 회차
+  A-->>W: 회차 (감사 기록)
+```
+
+- **금액 규칙.** 공정마다 승인할 때의 공종 금액을 저장하고(`progress_steps.contract_amount`), 이번 회차 공급가액 = Σ(공종 금액 × 진행률) − 앞선 회차 합입니다. 부가세 10%를 더하고, 받은 계약금은 회차 금액에 비례해 나눠 차감합니다. 모든 공정이 100%인 마지막 회차는 남은 부가세 · 계약금을 정확히 맞춥니다. 그래서 회차를 어떻게 나눠도 합계가 계약 총액과 같습니다.
+- **금액이 있는 공정은 지울 수 없습니다**(409). 이름 바꾸기 · 순서 바꾸기는 됩니다. 직원이 나중에 추가한 공정은 0원이라 지울 수 있습니다.
+- **역할.** 모든 직원이 보고, 대표 · 팀장만 만들기 · 입금 확인 · 취소를 합니다. 취소는 가장 최근 회차만, 사유 1~200자입니다. 버튼은 API가 허용한 동작(`allowedActions`)만 보입니다.
+- **두 번 눌러도 한 회차.** 확인 창을 열 때 만든 `Idempotency-Key`를 billing까지 그대로 보냅니다.
+- **billing이 잠들어 있을 때.** 무료 서버라 첫 요청이 늦습니다. 조회는 5초, 쓰기는 25초까지 기다리고, 넘으면 "청구 서비스를 깨우는 중입니다"를 보여 줍니다. 견적서 · 고객 링크의 나머지 화면은 그대로입니다.
+- **고객 링크**에는 회차 · 청구액 · 입금 대기/완료와 공종 내역만 보입니다. 취소된 회차와 취소 사유는 보이지 않습니다.
+- **데모 초기화**는 지운 판 목록을 billing에 보내 그 청구도 지웁니다. billing이 응답하지 않으면 목록을 남겨 두고 10분마다 다시 보냅니다.
+- **요청 ID.** billing 호출마다 `X-Request-Id`를 만들어 보내고 sitequote 로그에도 남겨, 두 서비스 로그를 한 요청으로 이어 볼 수 있습니다.
+- **테스트:** [`apps/api/test/fake-billing.mjs`](apps/api/test/fake-billing.mjs)가 billing의 서명 검사와 금액 규칙을 흉내 냅니다. 통합 테스트와 Playwright가 이 서버로 돕니다.
+
+<p>
+  <img src="docs/screenshots/billing-customer.png" alt="고객 링크의 기성 청구(휴대폰): 회차별 청구액과 입금 대기 · 입금 완료, 펼친 2회차의 공종 내역" width="300">
+</p>
+
+### 켜는 방법 (직접 해야 하는 일)
+
+1. billing 서비스를 배포합니다(저장소 README 참고). 운영 주소: `https://sitequote-billing.onrender.com`
+2. Render의 `sitequote-api` 환경 변수에 `BILLING_URL`(끝에 `/` 없이)과 `BILLING_HMAC_SECRET`(billing에 넣은 것과 같은 32자 이상 값)을 넣습니다. 둘 중 하나라도 없으면 청구 기능은 꺼집니다(경로 404, 화면에서 칸이 사라짐).
+3. 로컬에서 쓰려면 billing을 띄우고 `.env`의 `BILLING_URL` · `BILLING_HMAC_SECRET` 주석을 풉니다.

@@ -2,7 +2,10 @@
 
 import type { BillingAction } from "@sitequote/shared";
 import { useState, useTransition } from "react";
-import { cancelClaim, markClaimPaid } from "@/app/(staff)/quotes/[id]/billing-actions";
+import {
+  cancelClaim,
+  markClaimPaid,
+} from "@/app/(staff)/quotes/[id]/billing-actions";
 import styles from "./billing.module.css";
 
 /** Mark a round paid, or cancel the latest one with a reason. Only the buttons the API allows. */
@@ -28,7 +31,11 @@ export function ClaimActions(props: {
           type="button"
           className="button"
           disabled={pending}
-          onClick={() => run(() => markClaimPaid(props.quoteId, props.versionNo, props.claimId))}
+          onClick={() =>
+            run(() =>
+              markClaimPaid(props.quoteId, props.versionNo, props.claimId),
+            )
+          }
         >
           입금 확인
         </button>
@@ -39,7 +46,14 @@ export function ClaimActions(props: {
             className={styles.actions}
             onSubmit={(e) => {
               e.preventDefault();
-              run(() => cancelClaim(props.quoteId, props.versionNo, props.claimId, reason));
+              run(() =>
+                cancelClaim(
+                  props.quoteId,
+                  props.versionNo,
+                  props.claimId,
+                  reason,
+                ),
+              );
             }}
           >
             <label>
@@ -51,15 +65,27 @@ export function ClaimActions(props: {
                 onChange={(e) => setReason(e.target.value)}
               />
             </label>
-            <button type="submit" className="button-danger" disabled={pending || reason.trim() === ""}>
+            <button
+              type="submit"
+              className="button-danger"
+              disabled={pending || reason.trim() === ""}
+            >
               취소하기
             </button>
-            <button type="button" className="button-quiet" onClick={() => setCanceling(false)}>
+            <button
+              type="button"
+              className="button-quiet"
+              onClick={() => setCanceling(false)}
+            >
               그만두기
             </button>
           </form>
         ) : (
-          <button type="button" className="button-danger" onClick={() => setCanceling(true)}>
+          <button
+            type="button"
+            className="button-danger"
+            onClick={() => setCanceling(true)}
+          >
             취소
           </button>
         ))}
