@@ -18,7 +18,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { isoDate } from '../quotes/quote-views.js';
 import { isCalendarDate } from '../quotes/quote-number.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { groupSteps } from './group-steps.js';
+import { groupStepAmounts } from './group-steps.js';
 import { queuePhotoDelete } from './photos.service.js';
 import {
   closesAt,
@@ -61,16 +61,17 @@ export class StepsService {
     const items = await tx.quoteItem.findMany({
       where: { versionId },
       orderBy: { position: 'asc' },
-      select: { name: true },
+      select: { name: true, amount: true },
     });
-    const names = groupSteps(items.map((i) => i.name));
-    if (names.length === 0) return;
+    const steps = groupStepAmounts(items);
+    if (steps.length === 0) return;
     await tx.progressStep.createMany({
-      data: names.map((name, position) => ({
+      data: steps.map(({ name, amount }, position) => ({
         tenantId,
         versionId,
         position,
         name,
+        contractAmount: amount,
       })),
     });
   }
@@ -171,6 +172,9 @@ export class StepsService {
   async remove(actor: Principal, stepId: string): Promise<void> {
     await this.write(actor.tenantId, async (tx) => {
       const step = await this.lockStep(tx, stepId);
+      // Billing claims are figured from step amounts; they must keep adding up to the subtotal.
+      if (step.contractAmount > 0n)
+        throw new ConflictException('금액이 있는 공정은 지울 수 없습니다');
       const photos = await tx.stepPhoto.findMany({
         where: { stepId },
         select: { id: true },

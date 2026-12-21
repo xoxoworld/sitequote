@@ -1,11 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import {
-  ThrottlerModule,
-  hours,
-  minutes,
-} from '@nestjs/throttler';
+import { ThrottlerModule, hours, minutes } from '@nestjs/throttler';
 import { AppThrottlerGuard } from './throttle.guard.js';
 import { AuditModule } from './audit/audit.module.js';
 import { clientIp } from './common/client-ip.js';
@@ -32,6 +28,7 @@ import { OutboxModule } from './outbox/outbox.module.js';
 import { ExpiryModule } from './links/expiry.module.js';
 import { PublicLinksModule } from './links/public-links.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
+import { BillingModule } from './billing/billing.module.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
@@ -119,6 +116,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     RealtimeModule,
     PublicLinksModule,
     PaymentsModule,
+    BillingModule,
     ProgressModule,
     ExpiryModule,
     IntegrationsModule,

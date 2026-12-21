@@ -9,12 +9,16 @@ import { moveStep } from "@/lib/progress-form";
 import { report } from "./ProgressNotice";
 import styles from "./progress.module.css";
 
-/** Move a step up or down, or delete it (asks once). Owners and managers only. */
+/**
+ * Move a step up or down, or delete it (asks once). Owners and managers only. A step with a
+ * trade amount is not deletable (billing counts on it), so it has no delete button.
+ */
 export function StepOrderControls(props: {
   quoteId: string;
   ids: string[];
   index: number;
   name: string;
+  deletable: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -49,7 +53,7 @@ export function StepOrderControls(props: {
       >
         ↓
       </button>
-      {confirming ? (
+      {!props.deletable ? null : confirming ? (
         <span className={styles.confirm}>
           공정과 사진이 모두 지워집니다.
           <button

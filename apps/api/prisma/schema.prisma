@@ -448,6 +448,9 @@ model ProgressStep {
   status      StepStatus @default(pending)
   /// 0–100; 100 when done, 0 when pending.
   percent     Int        @default(0)
+  /// The supply amount of the trade the step was made from at acceptance; 0 for added steps.
+  /// A step above 0 cannot be deleted, so a version's step amounts add up to its subtotal.
+  contractAmount BigInt  @default(0) @map("contract_amount")
   /// Staff only: never in a customer response.
   memo        String?
   updatedById String?    @map("updated_by_id") @db.Uuid
@@ -501,6 +504,8 @@ model DemoState {
   resetAt           DateTime @map("reset_at") @db.Timestamptz
   pendingVersionId  String   @map("pending_version_id") @db.Uuid
   progressVersionId String   @map("progress_version_id") @db.Uuid
+  /// Version ids whose billing claims are still to be cleared (stage 10); [] once billing has.
+  billingResetPending Json   @default("[]") @map("billing_reset_pending")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 

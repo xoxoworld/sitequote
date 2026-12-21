@@ -1,0 +1,106 @@
+.box {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin-top: 24px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.box h2,
+.box p {
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rounds {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.round {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.round[data-status="canceled"] {
+  opacity: 0.6;
+}
+
+.round summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.roundNo {
+  font-weight: 700;
+}
+
+.status {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* A phone is narrower than the five columns: the table scrolls, the page does not. */
+.scroll {
+  overflow-x: auto;
+}
+
+.round,
+.rounds {
+  min-width: 0;
+}
+
+.table {
+  width: 100%;
+  min-width: 32rem;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.actions input {
+  min-width: 14rem;
+}
+
+/* Tabular digits that may still wrap (the global .tabular does not). */
+.nums {
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}

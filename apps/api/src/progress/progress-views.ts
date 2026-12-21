@@ -4,7 +4,7 @@ import type {
   StepView,
 } from '@sitequote/shared';
 import type { PhotoState, StepStatus } from '../generated/prisma/enums.js';
-import { isoDate } from '../quotes/quote-views.js';
+import { isoDate, won } from '../quotes/quote-views.js';
 import { overallPercent } from './step-rules.js';
 
 /** How long the customer link stays open after every step is done. */
@@ -18,6 +18,7 @@ export type StepRow = {
   endDate: Date | null;
   status: StepStatus;
   percent: number;
+  contractAmount: bigint;
   memo: string | null;
   updatedAt: Date;
   photos?: { id: string; state: PhotoState; createdAt: Date }[];
@@ -45,6 +46,7 @@ export function stepView(s: StepRow): StepView<Date> {
     endDate: s.endDate ? isoDate(s.endDate) : null,
     status: s.status,
     percent: s.percent,
+    contractAmount: won(s.contractAmount),
     memo: s.memo,
     photos: (s.photos ?? []).map((p) => ({
       id: p.id,

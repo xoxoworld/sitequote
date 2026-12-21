@@ -65,6 +65,7 @@ export async function ProgressSection({
                     ids={ids}
                     index={index}
                     name={step.name}
+                    deletable={step.contractAmount === 0}
                   />
                 )}
               </div>

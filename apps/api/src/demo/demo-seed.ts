@@ -4,7 +4,7 @@ import type { SnapshotData } from '../documents/snapshot.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { QuoteStatus } from '../generated/prisma/enums.js';
 import { deriveLinkToken, hashLinkToken } from '../links/link-token.js';
-import { groupSteps } from '../progress/group-steps.js';
+import { groupStepAmounts } from '../progress/group-steps.js';
 import {
   addDays,
   formatQuoteNumber,
@@ -378,8 +378,8 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
         payload: {},
         createdAt: acceptedAt,
       });
-      for (const [position, name] of groupSteps(
-        q.items.map(([n]) => n),
+      for (const [position, { name, amount }] of groupStepAmounts(
+        q.items.map(([n], i) => ({ name: n, amount: totals.lines[i]! })),
       ).entries()) {
         const step = steps[position]!;
         const stepId = randomUUID();
@@ -389,6 +389,7 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
           versionId,
           position,
           name,
+          contractAmount: amount,
           startDate: day(step.from),
           endDate: day(step.to),
           status: step.status,

@@ -223,7 +223,14 @@ describe('step photos', () => {
 
   it('deleting a step with photos queues one delete per photo; its queued thumbnail job finishes quietly', async () => {
     const q = await acceptedQuote(server);
-    const stepId = await firstStep(q);
+    // Only a 0-won step (one staff added) can be deleted.
+    const stepId = (
+      await request(server)
+        .post(`/v1/quotes/${q.quoteId}/progress/steps`)
+        .set(bearer(q.manager.accessToken))
+        .send({ name: '추가 공정' })
+        .expect(201)
+    ).body.id as string;
     for (const n of ['a.png', 'b.png'])
       await upload(
         stepId,

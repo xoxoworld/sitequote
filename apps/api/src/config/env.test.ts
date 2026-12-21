@@ -159,6 +159,26 @@ describe('parseEnv', () => {
     );
   });
 
+  it('billing is optional: a URL without a trailing slash and a 32-character secret', () => {
+    const env = parseEnv(valid());
+    expect(env.BILLING_URL).toBeUndefined();
+    expect(env.BILLING_HMAC_SECRET).toBeUndefined();
+    const set = parseEnv(
+      valid({
+        BILLING_URL: 'https://b.example',
+        BILLING_HMAC_SECRET: 's'.repeat(32),
+      }),
+    );
+    expect(set.BILLING_URL).toBe('https://b.example');
+    expect(parseEnv(valid({ BILLING_URL: '' })).BILLING_URL).toBeUndefined();
+    expect(() =>
+      parseEnv(valid({ BILLING_URL: 'https://b.example/' })),
+    ).toThrow(/BILLING_URL/);
+    expect(() =>
+      parseEnv(valid({ BILLING_HMAC_SECRET: 's'.repeat(31) })),
+    ).toThrow(/BILLING_HMAC_SECRET/);
+  });
+
   it('Toss keys are optional; URL and timeout have defaults', () => {
     const env = parseEnv(valid());
     expect(env.TOSS_CLIENT_KEY).toBeUndefined();

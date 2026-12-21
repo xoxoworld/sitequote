@@ -15,7 +15,10 @@ export type AuditAction =
   | 'payment.refund_requested'
   | 'payment.refunded'
   | 'payment.refund_failed'
-  | 'payment.reconciled';
+  | 'payment.reconciled'
+  | 'billing.claim_created'
+  | 'billing.claim_paid'
+  | 'billing.claim_canceled';
 
 /** A staff member, or the customer or the server (no staff actor; stage 9 payments). */
 export type AuditActor =

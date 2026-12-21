@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const CI = !!process.env.CI;
+// Shared by the API and the fake billing service (stage 10).
+const BILLING_SECRET = "e2e-billing-secret-of-32-characters-x";
 const WEB_PROXY_SECRET =
   process.env.WEB_PROXY_SECRET ?? "e2e-web-proxy-secret-of-32-characters";
 
@@ -42,6 +44,15 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
+      // Stands in for the billing service, with the same signature check.
+      command: "node apps/api/test/fake-billing.mjs",
+      cwd: "../..",
+      port: 4020,
+      env: { FAKE_BILLING_PORT: "4020", FAKE_BILLING_SECRET: BILLING_SECRET },
+      reuseExistingServer: !CI,
+      timeout: 30_000,
+    },
+    {
       command: "npm run start:prod -w apps/api",
       cwd: "../..",
       url: "http://localhost:4000/v1/health/ready",
@@ -61,6 +72,8 @@ export default defineConfig({
         TOSS_CLIENT_KEY: "test_ck_e2e",
         TOSS_SECRET_KEY: "test_sk_e2e",
         TOSS_API_URL: "http://127.0.0.1:4010",
+        BILLING_URL: "http://127.0.0.1:4020",
+        BILLING_HMAC_SECRET: BILLING_SECRET,
       },
       reuseExistingServer: !CI,
       timeout: 60_000,

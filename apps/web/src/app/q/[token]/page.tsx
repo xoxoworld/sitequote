@@ -3,6 +3,7 @@ import type { PublicNotice, PublicQuoteView } from "@sitequote/shared";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CustomerDecision } from "@/components/CustomerDecision";
+import { CustomerBilling } from "@/components/CustomerBilling";
 import { CustomerProgress } from "@/components/CustomerProgress";
 import { DepositPanel } from "@/components/DepositPanel";
 import { ItemsTable } from "@/components/ItemsTable";
@@ -103,6 +104,8 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
       {!quote.notice && quote.progress && (
         <CustomerProgress token={token} progress={quote.progress} />
       )}
+
+      {!quote.notice && quote.billing && <CustomerBilling billing={quote.billing} />}
 
       <div className={styles.sheet}>
         <ItemsTable version={quote} />

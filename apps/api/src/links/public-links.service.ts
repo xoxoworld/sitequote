@@ -13,6 +13,8 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TossClient } from '../payments/toss.client.js';
+import { BillingClient } from '../billing/billing.client.js';
+import { publicBilling } from '../billing/billing-views.js';
 import { publicDeposit } from '../payments/payment-views.js';
 import { PhotosService } from '../progress/photos.service.js';
 import { closesAt } from '../progress/progress-views.js';
@@ -47,6 +49,7 @@ export class PublicLinksService {
     private readonly steps: StepsService,
     private readonly photos: PhotosService,
     private readonly toss: TossClient,
+    private readonly billing: BillingClient,
   ) {}
 
   /**
@@ -79,7 +82,23 @@ export class PublicLinksService {
   async view(token: string): Promise<PublicQuoteView<Date>> {
     const link = await this.resolve(token);
     await this.expireIfOverdue(link);
-    return this.read(link);
+    const view = await this.read(link);
+    return { ...view, billing: await this.billingFor(link, view) };
+  }
+
+  /**
+   * Asked after the page's own reads, so a sleeping billing (up to the 5 s read limit) holds no
+   * database connection. Any failure leaves the rest of the page as it is.
+   */
+  private async billingFor(
+    link: Resolved,
+    view: PublicQuoteView<Date>,
+  ): Promise<PublicQuoteView<Date>['billing']> {
+    if (view.status !== 'accepted' || !this.billing.enabled) return null;
+    const res = await this.billing.listClaims(link.tenantId, link.versionId);
+    return res.ok
+      ? publicBilling(res.value, { total: BigInt(view.total) })
+      : null;
   }
 
   /**
@@ -300,6 +319,8 @@ export class PublicLinksService {
         version.status === 'accepted' && this.toss.enabled
           ? await publicDeposit(db, version)
           : null,
+      // Filled in by view(); a decision's answer does not wait for billing.
+      billing: null,
     };
   }
 
