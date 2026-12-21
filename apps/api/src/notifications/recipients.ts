@@ -57,3 +57,22 @@ export function paymentRecipients(input: {
   }
   return [...picked];
 }
+
+/**
+ * Who hears about a contract change (stage 11): a submit goes to the reviewers, an internal
+ * decision to the author, a customer decision to the author and the reviewers. Never the actor.
+ */
+export function changeRecipients(input: {
+  kind: NotificationKind;
+  actorId: string | null;
+  authorId: string;
+  reviewers: string[];
+}): string[] {
+  const candidates =
+    input.kind === 'change_submitted'
+      ? input.reviewers
+      : input.kind === 'change_approved' || input.kind === 'change_rejected'
+        ? [input.authorId]
+        : [input.authorId, ...input.reviewers];
+  return [...new Set(candidates)].filter((id) => id !== input.actorId);
+}

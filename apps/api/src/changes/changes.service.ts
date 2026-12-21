@@ -1,0 +1,382 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  ContractChangesView,
+  ContractChangeView,
+} from '@sitequote/shared';
+import type { Principal } from '../auth/principal.js';
+import type { QuoteVersion } from '../generated/prisma/client.js';
+import { NotificationBus } from '../notifications/notification-bus.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PAID_STATUSES } from '../payments/payment-views.js';
+import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
+import { checkAmounts, matchSteps } from './change-rules.js';
+import {
+  CHANGE_TRANSITIONS,
+  changeActions,
+  mayTake,
+  OPEN_CHANGE,
+  type ChangeStaffAction,
+  type ChangeTransitionAction,
+} from './change-state.js';
+import { CHANGE_INCLUDE, changeView } from './change-views.js';
+import type { SaveChangeDto } from './changes.dto.js';
+
+export const OPEN_EXISTS = '진행 중인 변경 견적이 있습니다';
+const DUPLICATE_LINE = '같은 공종은 한 줄에만 적어 주세요';
+
+const KIND = {
+  submit: 'change_submitted',
+  approve: 'change_approved',
+  reject: 'change_rejected',
+  accept: 'change_accepted',
+  decline: 'change_declined',
+} as const;
+
+type Change = {
+  id: string;
+  tenantId: string;
+  versionId: string;
+  status: string;
+  authorId: string;
+};
+
+/** Contract changes on an accepted version (stage 11): drafting and internal review. */
+@Injectable()
+export class ChangesService {
+  constructor(
+    private readonly tenantDb: TenantDb,
+    private readonly notifications: NotificationsService,
+    private readonly bus: NotificationBus,
+  ) {}
+
+  async list(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<ContractChangesView<Date>> {
+    const db = this.tenantDb.for(actor.tenantId);
+    return db.$transaction(async (tx) =>
+      this.read(tx, actor, await this.accepted(tx, quoteId, versionNo)),
+    );
+  }
+
+  async create(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    dto: SaveChangeDto,
+  ): Promise<ContractChangeView<Date>> {
+    return this.write(actor, quoteId, versionNo, async (tx, version) => {
+      const open = await tx.contractChange.findFirst({
+        where: { versionId: version.id, status: { in: OPEN_CHANGE } },
+      });
+      if (open) throw new ConflictException(OPEN_EXISTS);
+      const last = await tx.contractChange.findFirst({
+        where: { versionId: version.id },
+        orderBy: { changeNo: 'desc' },
+        select: { changeNo: true },
+      });
+      const change = await tx.contractChange.create({
+        data: {
+          tenantId: actor.tenantId,
+          versionId: version.id,
+          changeNo: (last?.changeNo ?? 0) + 1,
+          title: dto.title,
+          authorId: actor.id,
+          baseRevision: version.contractRevision,
+        },
+      });
+      await this.replaceLines(tx, version, change.id, dto);
+      return change.changeNo;
+    });
+  }
+
+  async save(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    changeNo: number,
+    dto: SaveChangeDto,
+  ): Promise<ContractChangeView<Date>> {
+    return this.write(actor, quoteId, versionNo, async (tx, version) => {
+      const change = await this.findChange(tx, version.id, changeNo);
+      if (change.authorId !== actor.id)
+        throw new ForbiddenException('Only the author can edit this change');
+      if (change.status !== 'draft')
+        throw new ConflictException('Change is not editable');
+      await tx.contractChange.update({
+        where: { id: change.id },
+        data: { title: dto.title, baseRevision: version.contractRevision },
+      });
+      await this.replaceLines(tx, version, change.id, dto);
+      return changeNo;
+    });
+  }
+
+  /** Submit, approve or reject; send and withdraw also check billing (sendOrWithdraw). */
+  async review(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    changeNo: number,
+    action: 'submit' | 'approve' | 'reject',
+    reason?: string,
+  ): Promise<ContractChangeView<Date>> {
+    return this.write(actor, quoteId, versionNo, async (tx, version) => {
+      const change = await this.findChange(tx, version.id, changeNo);
+      await this.requireStaff(tx, action, actor, change);
+      if (action === 'submit') await this.checkLines(tx, version, change.id);
+      return {
+        changeNo,
+        notified: await this.transition(tx, actor, change, action, { reason }),
+      };
+    });
+  }
+
+  /**
+   * One status change: conditional on the status it starts from (409 when someone got there
+   * first), an event row and the notifications. Returns who was notified.
+   */
+  async transition(
+    tx: TenantTx,
+    actor: { id: string | null; tenantId: string },
+    change: Change,
+    action: ChangeTransitionAction,
+    extra: { reason?: string; clientIp?: string; userAgent?: string },
+  ): Promise<string[]> {
+    const t = CHANGE_TRANSITIONS[action];
+    const decided = action === 'accept' || action === 'decline';
+    const { count } = await tx.contractChange.updateMany({
+      where: { id: change.id, status: t.from },
+      data: {
+        status: t.to,
+        ...(decided && { decidedAt: new Date() }),
+        ...(action === 'decline' && { declineReason: extra.reason ?? null }),
+      },
+    });
+    if (count === 0) throw new ConflictException('Already handled');
+    await tx.contractChangeEvent.create({
+      data: {
+        tenantId: change.tenantId,
+        changeId: change.id,
+        actorId: actor.id,
+        action,
+        fromStatus: t.from,
+        toStatus: t.to,
+        reason: extra.reason ?? null,
+        clientIp: extra.clientIp ?? null,
+        userAgent: extra.userAgent ?? null,
+      },
+    });
+    if (!(action in KIND)) return [];
+    return this.notifications.recordChange(tx, {
+      tenantId: change.tenantId,
+      versionId: change.versionId,
+      authorId: change.authorId,
+      actorId: actor.id,
+      kind: KIND[action as keyof typeof KIND],
+    });
+  }
+
+  /** The accepted version, locked: every write on its changes queues here. 404 otherwise. */
+  async lockAccepted(
+    tx: TenantTx,
+    quoteId: string,
+    versionNo: number,
+  ): Promise<QuoteVersion> {
+    const version = await this.accepted(tx, quoteId, versionNo);
+    const locked = await this.tenantDb.lockVersion(tx, version.id);
+    if (locked?.status !== 'accepted') throw new NotFoundException();
+    return tx.quoteVersion.findFirstOrThrow({ where: { id: version.id } });
+  }
+
+  async findChange(tx: TenantTx, versionId: string, changeNo: number) {
+    const change = await tx.contractChange.findFirst({
+      where: { versionId, changeNo },
+    });
+    if (!change) throw new NotFoundException();
+    return change;
+  }
+
+  async requireStaff(
+    tx: TenantTx,
+    action: ChangeStaffAction,
+    actor: Principal,
+    change: Change,
+  ) {
+    const check = mayTake(action, actor, change, await this.countApprovers(tx));
+    if (!check.allowed) {
+      throw new ForbiddenException(
+        check.reason === 'own_version'
+          ? 'You cannot review your own change'
+          : check.reason === 'role'
+            ? 'Only an owner or a manager can do this'
+            : 'Only the author can submit this change',
+      );
+    }
+  }
+
+  /** The 400 checks of a save, submit and send; returns the matched steps and new totals. */
+  async checkLines(tx: TenantTx, version: QuoteVersion, changeId: string) {
+    const lines = await tx.contractChangeLine.findMany({
+      where: { changeId },
+      orderBy: { position: 'asc' },
+    });
+    const steps = await tx.progressStep.findMany({
+      where: { versionId: version.id },
+      select: { id: true, name: true, contractAmount: true },
+    });
+    const matched = matchSteps(steps, lines);
+    const totals = checkAmounts(
+      contractOf(version),
+      matched,
+      lines,
+      await this.depositReceived(tx, version.id),
+    );
+    return { lines, matched, totals };
+  }
+
+  async countApprovers(db: Pick<TenantTx, 'user'>): Promise<number> {
+    return db.user.count({ where: { role: { in: ['owner', 'manager'] } } });
+  }
+
+  /** Runs `fn` on the locked accepted version, publishes, and answers with the change. */
+  private async write(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    fn: (
+      tx: TenantTx,
+      version: QuoteVersion,
+    ) => Promise<number | { changeNo: number; notified: string[] }>,
+  ): Promise<ContractChangeView<Date>> {
+    const db = this.tenantDb.for(actor.tenantId);
+    const { view, notified } = await db.$transaction(async (tx) => {
+      const version = await this.lockAccepted(tx, quoteId, versionNo);
+      const out = await fn(tx, version);
+      const { changeNo, notified } =
+        typeof out === 'number' ? { changeNo: out, notified: [] } : out;
+      const all = await this.read(tx, actor, version);
+      return {
+        view: all.changes.find((c) => c.changeNo === changeNo)!,
+        notified,
+      };
+    });
+    this.bus.publish({ userIds: notified, quoteId });
+    return view;
+  }
+
+  private async accepted(tx: TenantTx, quoteId: string, versionNo: number) {
+    const version = await tx.quoteVersion.findFirst({
+      where: { quoteId, versionNo },
+    });
+    if (version?.status !== 'accepted') throw new NotFoundException();
+    return version;
+  }
+
+  private async replaceLines(
+    tx: TenantTx,
+    version: QuoteVersion,
+    changeId: string,
+    dto: SaveChangeDto,
+  ) {
+    const names = dto.lines.map((l) => l.name.trim());
+    if (new Set(names).size !== names.length)
+      throw new BadRequestException(DUPLICATE_LINE);
+    await tx.contractChangeLine.deleteMany({ where: { changeId } });
+    await tx.contractChangeLine.createMany({
+      data: dto.lines.map((l, position) => ({
+        tenantId: version.tenantId,
+        changeId,
+        position,
+        name: l.name.trim(),
+        description: l.description || null,
+        amount: BigInt(l.amount),
+      })),
+    });
+    const { totals } = await this.checkLines(tx, version, changeId);
+    await tx.contractChange.update({
+      where: { id: changeId },
+      data: {
+        supplyDelta: totals.supplyDelta,
+        vatDelta: totals.vatDelta,
+        totalDelta: totals.totalDelta,
+      },
+    });
+  }
+
+  /** Deposit paid and not refunded (stage 9). */
+  private async depositReceived(
+    tx: TenantTx,
+    versionId: string,
+  ): Promise<bigint> {
+    const paid = await tx.payment.findMany({
+      where: { versionId, status: { in: PAID_STATUSES } },
+      select: { amount: true, refundedAmount: true },
+    });
+    return paid.reduce((s, p) => s + p.amount - p.refundedAmount, 0n);
+  }
+
+  private async read(
+    tx: TenantTx,
+    actor: Principal,
+    version: QuoteVersion,
+  ): Promise<ContractChangesView<Date>> {
+    const [rows, steps, approvers] = await Promise.all([
+      tx.contractChange.findMany({
+        where: { versionId: version.id },
+        orderBy: { changeNo: 'asc' },
+        include: CHANGE_INCLUDE,
+      }),
+      tx.progressStep.findMany({
+        where: { versionId: version.id },
+        orderBy: { position: 'asc' },
+        select: { name: true },
+      }),
+      this.countApprovers(tx),
+    ]);
+    let running = { supply: version.subtotal, vat: version.vat };
+    const current = contractOf(version);
+    const changes = rows.map((c) => {
+      const before = c.status === 'accepted' ? running : current;
+      if (c.status === 'accepted')
+        running = {
+          supply: running.supply + c.supplyDelta,
+          vat: running.vat + c.vatDelta,
+        };
+      return changeView(
+        c,
+        before,
+        changeActions(c.status, actor, c, approvers),
+      );
+    });
+    return {
+      contract: {
+        revision: version.contractRevision,
+        supply: Number(version.contractSupply),
+        vat: Number(version.contractVat),
+        total: Number(version.contractTotal),
+        originalTotal: Number(version.total),
+      },
+      stepNames: [...new Set(steps.map((s) => s.name.trim()))],
+      canCreate: !rows.some((c) => OPEN_CHANGE.includes(c.status)),
+      changes,
+    };
+  }
+}
+
+export const contractOf = (v: {
+  contractSupply: bigint;
+  contractVat: bigint;
+  contractTotal: bigint;
+}) => ({
+  supply: v.contractSupply,
+  vat: v.contractVat,
+  total: v.contractTotal,
+});

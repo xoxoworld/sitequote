@@ -5,7 +5,12 @@ import { afterCursor, decodeCursor, toPage } from '../common/cursor.js';
 import { TenantDb } from '../tenancy/tenant-db.js';
 import type { QuoteAction } from '../quotes/quote-state.js';
 import type { TenantTx } from '../tenancy/tenant-db.js';
-import { kindFor, paymentRecipients, pickRecipients } from './recipients.js';
+import {
+  kindFor,
+  paymentRecipients,
+  pickRecipients,
+  changeRecipients,
+} from './recipients.js';
 
 export type TransitionEvent = {
   tenantId: string;
@@ -206,6 +211,44 @@ export class NotificationsService {
       approverId: await this.approverOf(tx, e.versionId),
       actorId: e.actorId,
     });
+    if (recipients.length > 0) {
+      await tx.notification.createMany({
+        data: recipients.map((recipientId) => ({
+          tenantId: e.tenantId,
+          recipientId,
+          kind: e.kind,
+          versionId: e.versionId,
+          actorId: e.actorId,
+        })),
+      });
+    }
+    return recipients;
+  }
+
+  /** A contract change moved (stage 11); returns who got a notification. */
+  async recordChange(
+    tx: TenantTx,
+    e: {
+      tenantId: string;
+      versionId: string;
+      authorId: string;
+      actorId: string | null;
+      kind:
+        | 'change_submitted'
+        | 'change_approved'
+        | 'change_rejected'
+        | 'change_accepted'
+        | 'change_declined';
+    },
+  ): Promise<string[]> {
+    const reviewers = (
+      await tx.user.findMany({
+        where: { role: { in: ['owner', 'manager'] } },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).map((u) => u.id);
+    const recipients = changeRecipients({ ...e, reviewers });
     if (recipients.length > 0) {
       await tx.notification.createMany({
         data: recipients.map((recipientId) => ({

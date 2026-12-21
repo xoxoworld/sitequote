@@ -7,7 +7,6 @@ describe('stage 11 schema', () => {
   let app: INestApplication;
   let restoreEnv: () => void;
   let prisma: PrismaService;
-  let seq = 0;
 
   async function seedVersion() {
     const tenant = await prisma.tenant.create({ data: { name: 'chg' } });
@@ -78,7 +77,9 @@ describe('stage 11 schema', () => {
   it('a second change in progress on one version is rejected', async () => {
     const v = await seedVersion();
     await change(v, 1, 'draft');
-    await expect(change(v, 2, 'sent')).rejects.toThrow(/contract_changes_one_open/);
+    await expect(change(v, 2, 'sent')).rejects.toThrow(
+      /contract_changes_one_open/,
+    );
   });
 
   it('finished changes pile up beside one in progress', async () => {

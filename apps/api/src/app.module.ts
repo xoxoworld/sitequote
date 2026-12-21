@@ -30,6 +30,7 @@ import { PublicLinksModule } from './links/public-links.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { BillingModule } from './billing/billing.module.js';
 import { ProgressModule } from './progress/progress.module.js';
+import { ChangesModule } from './changes/changes.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QuoteRequestsModule } from './quote-requests/quote-requests.module.js';
 import { QuotesModule } from './quotes/quotes.module.js';
@@ -118,6 +119,7 @@ import { TenancyModule } from './tenancy/tenancy.module.js';
     PaymentsModule,
     BillingModule,
     ProgressModule,
+    ChangesModule,
     ExpiryModule,
     IntegrationsModule,
   ],
