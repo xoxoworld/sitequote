@@ -69,6 +69,15 @@ describe('demo reset', () => {
       })
     ).map((q) => q.id);
 
+  it('with billing off, resets keep no versions to clear in billing', async () => {
+    await demo.resetIfDue(NOW);
+    await demo.resetIfDue(TOMORROW);
+    const state = await prisma.demoState.findUniqueOrThrow({
+      where: { tenantId: DEMO_TENANT_ID },
+    });
+    expect(state.billingResetPending).toEqual([]);
+  });
+
   it('the first run makes the company, its three accounts and seven quotes', async () => {
     expect(await demo.resetIfDue(NOW)).toBe(true);
     const company = await prisma.tenant.findUniqueOrThrow({

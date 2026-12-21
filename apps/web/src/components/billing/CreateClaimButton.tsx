@@ -39,6 +39,8 @@ export function CreateClaimButton(props: {
             className="button"
             disabled={pending}
             onClick={submit}
+            // The trigger unmounts on open; without this, keyboard focus falls to the page body.
+            autoFocus
           >
             {pending ? "만드는 중…" : "청구 만들기"}
           </button>{" "}

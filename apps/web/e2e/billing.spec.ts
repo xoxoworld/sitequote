@@ -45,6 +45,8 @@ test.describe("progress billing", () => {
 
     await section.getByRole("button", { name: "기성 청구 만들기" }).click();
     await expect(section.getByText("현재 진행률로 청구합니다. 만들까요?")).toBeVisible();
+    // Keyboard users land on the confirm, not on the page body.
+    await expect(section.getByRole("button", { name: "청구 만들기", exact: true })).toBeFocused();
     await section.getByRole("button", { name: "청구 만들기" }).click();
     const round = section.locator('[data-round="1"]');
     // 철거 300,000 at 100% + 10% VAT; no deposit paid.
@@ -57,7 +59,7 @@ test.describe("progress billing", () => {
     await theirs.getByText("1회차").click();
     await expect(theirs.getByRole("cell", { name: "철거" })).toBeVisible();
 
-    await round.getByRole("button", { name: "입금 확인" }).click();
+    await round.getByRole("button", { name: "1회차 입금 확인" }).click();
     await expect(round).toContainText("입금 완료");
     await customer.page.reload();
     await expect(theirs.locator('[data-round="1"]')).toContainText("입금 완료");
@@ -77,7 +79,8 @@ test.describe("progress billing", () => {
     const round = section.locator('[data-round="1"]');
     await expect(round).toContainText("발행됨");
 
-    await round.getByRole("button", { name: "취소" }).click();
+    await round.getByRole("button", { name: "1회차 취소", exact: true }).click();
+    await expect(round.getByLabel("1회차 취소 사유")).toBeFocused();
     await round.getByLabel("1회차 취소 사유").fill("진행률 착오");
     await round.getByRole("button", { name: "취소하기" }).click();
     await expect(round).toContainText("취소됨");

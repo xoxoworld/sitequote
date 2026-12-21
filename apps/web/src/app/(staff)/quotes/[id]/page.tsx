@@ -125,7 +125,12 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
 
       {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
 
-      {version.status === "accepted" && <BillingSection quoteId={id} versionNo={versionNo} />}
+      {version.status === "accepted" && (
+        // Billing may be asleep (up to 5 s): the rest of the quote does not wait for it.
+        <Suspense fallback={null}>
+          <BillingSection quoteId={id} versionNo={versionNo} />
+        </Suspense>
+      )}
 
       <section className={styles.history}>
         <h2>이력</h2>

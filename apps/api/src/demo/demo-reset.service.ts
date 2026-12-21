@@ -170,6 +170,8 @@ export class DemoResetService {
     tx: Prisma.TransactionClient,
     now: Date,
   ): Promise<string[]> {
+    // Billing off: there is nothing to clear there, and a list nobody sends only grows.
+    if (!this.billing.enabled) return [];
     const doomed = await tx.quoteVersion.findMany({
       where: {
         tenantId: DEMO_TENANT_ID,
