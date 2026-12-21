@@ -11,12 +11,17 @@ import type { DemoResetService } from './demo-reset.service.js';
 describe('DemoResetScheduler', () => {
   const resetIfDue = vi.fn<DemoResetService['resetIfDue']>();
   const cleanFiles = vi.fn<DemoResetService['cleanFiles']>();
+  const flushBillingReset = vi.fn<DemoResetService['flushBillingReset']>();
   let error: ReturnType<typeof vi.spyOn>;
   let scheduler: DemoResetScheduler;
 
   const create = (enabled: boolean) =>
     new DemoResetScheduler(
-      { resetIfDue, cleanFiles } as unknown as DemoResetService,
+      {
+        resetIfDue,
+        cleanFiles,
+        flushBillingReset,
+      } as unknown as DemoResetService,
       { get: () => enabled } as unknown as ConfigService<Env, true>,
     );
   /** Starts it and tells whether boot has gone on. */
@@ -30,6 +35,7 @@ describe('DemoResetScheduler', () => {
     vi.useFakeTimers();
     resetIfDue.mockReset().mockResolvedValue(false);
     cleanFiles.mockReset().mockResolvedValue(0);
+    flushBillingReset.mockReset().mockResolvedValue(true);
     error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
     scheduler = create(true);
   });
@@ -99,5 +105,14 @@ describe('DemoResetScheduler', () => {
     await vi.advanceTimersByTimeAsync(EVERY_MS * 2);
     expect(state.done).toBe(true);
     expect(resetIfDue).not.toHaveBeenCalled();
+  });
+
+  it('every check sends a pending billing reset, also when no reset is due', async () => {
+    boot();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resetIfDue).toHaveBeenCalledTimes(1);
+    expect(flushBillingReset).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    expect(flushBillingReset).toHaveBeenCalledTimes(2);
   });
 });

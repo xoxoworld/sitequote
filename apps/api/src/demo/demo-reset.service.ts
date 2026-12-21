@@ -6,6 +6,7 @@ import { DEMO_EMAILS, DEMO_PASSWORD, ROLES } from '@sitequote/shared';
 import type { Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Role } from '../generated/prisma/enums.js';
+import { BillingClient } from '../billing/billing.client.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { photoKeys } from '../progress/photos.service.js';
@@ -36,6 +37,8 @@ function removableRequests(now: Date): Prisma.QuoteRequestWhereInput {
 
 /** Any fixed number: names the reset among Postgres advisory locks. */
 const RESET_LOCK = 8_020_401;
+/** Billing's reset takes at most this many version ids at once. */
+const BILLING_RESET_BATCH = 500;
 /** Younger files may belong to an upload that has not written its row yet. */
 const KEEP_FILES_MS = 3_600_000;
 const NAMES: Record<Role, string> = {
@@ -66,6 +69,7 @@ export class DemoResetService {
     private readonly outbox: OutboxService,
     private readonly hasher: PasswordHasher,
     private readonly config: ConfigService<Env, true>,
+    private readonly billing: BillingClient,
   ) {}
 
   /**
@@ -84,6 +88,7 @@ export class DemoResetService {
         const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
           SELECT pg_try_advisory_xact_lock(${RESET_LOCK}) AS locked`;
         if (!lock?.locked || !(await this.isDue(tx, now))) return false;
+        const billingResetPending = await this.versionsToClear(tx, now);
         await this.deleteData(tx, now);
         await this.writeAccounts(tx, passwordHash);
         const kept = await this.keptQuoteMax(tx, seed.counter.year);
@@ -92,6 +97,7 @@ export class DemoResetService {
           resetAt: now,
           pendingVersionId: seed.pendingVersionId,
           progressVersionId: seed.progressVersionId,
+          billingResetPending,
         };
         await tx.demoState.upsert({
           where: { tenantId: DEMO_TENANT_ID },
@@ -105,8 +111,78 @@ export class DemoResetService {
     if (done) {
       this.logger.log('demo data reset');
       this.outbox.kick();
+      await this.flushBillingReset();
     }
     return done;
+  }
+
+  /**
+   * Clears billing's claims of the demo versions deleted so far. The demo reset never waits on
+   * billing: a failure keeps the list for the next 10-minute check. True when nothing is left to
+   * send. Never throws.
+   */
+  async flushBillingReset(): Promise<boolean> {
+    if (!this.billing.enabled) return true;
+    try {
+      const sent = await this.pendingBillingReset();
+      if (sent.length === 0) return true;
+      for (let i = 0; i < sent.length; i += BILLING_RESET_BATCH) {
+        const res = await this.billing.reset(
+          DEMO_TENANT_ID,
+          sent.slice(i, i + BILLING_RESET_BATCH),
+        );
+        if (!res.ok) {
+          this.logger.warn(
+            `billing reset failed (${res.kind === 'rejected' ? res.code : res.reason}); retrying later`,
+          );
+          return false;
+        }
+      }
+      // A reset that ran meanwhile may have added ids: keep those.
+      const done = new Set(sent);
+      const left = (await this.pendingBillingReset()).filter(
+        (id) => !done.has(id),
+      );
+      await this.prisma.demoState.update({
+        where: { tenantId: DEMO_TENANT_ID },
+        data: { billingResetPending: left },
+      });
+      return left.length === 0;
+    } catch (err) {
+      this.logger.warn(`billing reset failed: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
+  private async pendingBillingReset(
+    db: Pick<Prisma.TransactionClient, 'demoState'> = this.prisma,
+  ): Promise<string[]> {
+    const state = await db.demoState.findUnique({
+      where: { tenantId: DEMO_TENANT_ID },
+      select: { billingResetPending: true },
+    });
+    const ids = state?.billingResetPending;
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  }
+
+  /** The pending list plus every version deleteData is about to remove (kept quotes stay billed). */
+  private async versionsToClear(
+    tx: Prisma.TransactionClient,
+    now: Date,
+  ): Promise<string[]> {
+    const doomed = await tx.quoteVersion.findMany({
+      where: {
+        tenantId: DEMO_TENANT_ID,
+        quote: { request: removableRequests(now) },
+      },
+      select: { id: true },
+    });
+    return [
+      ...new Set([
+        ...(await this.pendingBillingReset(tx)),
+        ...doomed.map((v) => v.id),
+      ]),
+    ];
   }
 
   /** Deletes the demo company's files that no row points to any more. Returns how many. */

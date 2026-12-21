@@ -70,6 +70,8 @@ export class DemoResetScheduler
     } catch (err) {
       this.logger.error(`reset failed: ${(err as Error).message}`);
     }
+    // Apart from the reset, which is due once a day: a list billing missed is sent again here.
+    await this.demo.flushBillingReset();
   }
 
   /** In the background: files left over for a day harm nobody. */

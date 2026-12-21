@@ -20,6 +20,7 @@ import { keyFor, sendInquiry } from './helpers/integration.js';
 import { demoTokens } from './helpers/demo.js';
 import { acceptedQuote, createQuote } from './helpers/quotes.js';
 import { resetThrottle } from './helpers/throttle.js';
+import { startBillingApp } from './helpers/billing.js';
 
 const HOUR = 3_600_000;
 const NOW = new Date();
@@ -452,5 +453,96 @@ describe('demo reset with payments', () => {
     expect(await prisma.paymentRefund.count()).toBe(0);
     const fresh = (await link()).body as { token: string };
     expect((await view(fresh.token)).payment.status).toBe('unpaid');
+  });
+});
+
+describe('demo reset with billing', () => {
+  let t: Awaited<ReturnType<typeof startBillingApp>>;
+  let demo: DemoResetService;
+
+  beforeAll(async () => {
+    t = await startBillingApp({ DEMO_ENABLED: 'true' });
+    demo = t.app.get(
+      (await import('../src/demo/demo-reset.service.js')).DemoResetService,
+    );
+  });
+  afterAll(() => t.close());
+  beforeEach(() => t.reset());
+
+  const pending = async () =>
+    (
+      await t.prisma.demoState.findUniqueOrThrow({
+        where: { tenantId: DEMO_TENANT_ID },
+      })
+    ).billingResetPending as string[];
+
+  /** The demo's in-progress contract gets one claim round; returns its version id. */
+  async function claimOnDemo() {
+    const state = await t.prisma.demoState.findUniqueOrThrow({
+      where: { tenantId: DEMO_TENANT_ID },
+    });
+    const version = await t.prisma.quoteVersion.findUniqueOrThrow({
+      where: { id: state.progressVersionId },
+    });
+    const { owner } = await demoTokens(t.server);
+    await request(t.server)
+      .post(
+        `/v1/quotes/${version.quoteId}/versions/${version.versionNo}/billing/claims`,
+      )
+      .set(bearer(owner))
+      .set('Idempotency-Key', crypto.randomUUID())
+      .expect(201);
+    return version.id;
+  }
+  const resetCalls = () =>
+    t.fake.calls.filter((c) => c.path.endsWith('/reset'));
+
+  it('the next reset sends the deleted versions to billing and clears the list', async () => {
+    expect(await demo.resetIfDue(NOW)).toBe(true);
+    expect(resetCalls()).toHaveLength(0);
+    const versionId = await claimOnDemo();
+    const key = await keyFor(t.app, DEMO_TENANT_ID);
+    const requestId = await sendInquiry(t.server, key);
+    const { estimator } = await demoTokens(t.server);
+    const kept = await request(t.server)
+      .post(`/v1/quote-requests/${requestId}/quote`)
+      .set(bearer(estimator))
+      .expect(201);
+    const keptVersion = await t.prisma.quoteVersion.findFirstOrThrow({
+      where: { quoteId: kept.body.id },
+    });
+
+    expect(await demo.resetIfDue(TOMORROW)).toBe(true);
+    const [call] = resetCalls();
+    expect(call!.path).toBe(`/internal/v1/tenants/${DEMO_TENANT_ID}/reset`);
+    expect(call!.body.versionIds).toContain(versionId);
+    expect(call!.body.versionIds).not.toContain(keptVersion.id);
+    expect(await pending()).toEqual([]);
+  });
+
+  it('billing down: the reset still finishes, the list stays, and the next flush clears it', async () => {
+    await demo.resetIfDue(NOW);
+    const versionId = await claimOnDemo();
+    t.fake.failNext(503);
+    expect(await demo.resetIfDue(TOMORROW)).toBe(true);
+    expect(await pending()).toContain(versionId);
+    expect(await demo.flushBillingReset()).toBe(true);
+    expect(await pending()).toEqual([]);
+    expect(resetCalls().at(-1)!.body.versionIds).toContain(versionId);
+  });
+
+  it('a reset while a list is pending adds to it', async () => {
+    await demo.resetIfDue(NOW);
+    const earlier = crypto.randomUUID();
+    await t.prisma.demoState.update({
+      where: { tenantId: DEMO_TENANT_ID },
+      data: { billingResetPending: [earlier] },
+    });
+    const versionId = await claimOnDemo();
+    t.fake.failNext(503);
+    await demo.resetIfDue(TOMORROW);
+    expect(await pending()).toEqual(
+      expect.arrayContaining([earlier, versionId]),
+    );
   });
 });
