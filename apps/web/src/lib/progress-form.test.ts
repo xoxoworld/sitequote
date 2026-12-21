@@ -16,6 +16,7 @@ const step = (over: Partial<StepView> = {}): StepView => ({
   endDate: null,
   status: "pending",
   percent: 0,
+  contractAmount: 0,
   memo: null,
   photos: [],
   updatedAt: "2027-01-01T00:00:00Z",

@@ -248,6 +248,8 @@ export type StepView<D = string> = {
   endDate: string | null;
   status: StepStatus;
   percent: number;
+  /** Won: the trade amount from acceptance, 0 for an added step. Above 0 it cannot be deleted. */
+  contractAmount: number;
   /** Staff only; never in a customer response. */
   memo: string | null;
   /** Oldest first. */

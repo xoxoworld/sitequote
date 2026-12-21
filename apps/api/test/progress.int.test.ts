@@ -126,10 +126,16 @@ describe('progress', () => {
 
     it('deleting the only unfinished step completes the version; adding a step un-completes it', async () => {
       const q = await acceptedQuote(server, { customerEmail: EMAIL });
-      const [a, b] = await ids(q);
-      await setStatus(q, a!, 'done');
+      const added = await request(server)
+        .post(`/v1/quotes/${q.quoteId}/progress/steps`)
+        .set(bearer(q.manager.accessToken))
+        .send({ name: '추가' })
+        .expect(201);
+      for (const id of await ids(q))
+        if (id !== added.body.id) await setStatus(q, id, 'done');
+      expect((await version(q)).progressCompletedAt).toBeNull();
       await request(server)
-        .delete(`/v1/progress/steps/${b}`)
+        .delete(`/v1/progress/steps/${added.body.id}`)
         .set(bearer(q.manager.accessToken))
         .expect(204);
       expect((await version(q)).progressCompletedAt).not.toBeNull();
@@ -369,6 +375,22 @@ describe('progress', () => {
       }
     });
 
+    it('acceptance stores each step’s trade amount; they add up to the subtotal', async () => {
+      const q = await acceptedQuote(server, { items: MIXED });
+      const steps = await stepsOf(q.quoteId);
+      expect(steps.map((s) => [s.name, s.contractAmount])).toEqual([
+        ['철거', 200_000n],
+        ['타일', 200_000n],
+        ['도배', 100_000n],
+      ]);
+      const v = await prisma.quoteVersion.findFirstOrThrow({
+        where: { quoteId: q.quoteId, versionNo: 1 },
+      });
+      expect(steps.reduce((sum, s) => sum + s.contractAmount, 0n)).toBe(
+        v.subtotal,
+      );
+    });
+
     it('accepting twice (double click) creates the steps once', async () => {
       const q = await sentQuote(server, { items: MIXED });
       const accept = () =>
@@ -521,6 +543,33 @@ describe('progress', () => {
         .set(bearer(q.manager.accessToken))
         .expect(204);
       expect(await stepIds(q)).toHaveLength(3);
+    });
+
+    it('a priced step cannot be deleted; renaming keeps its amount', async () => {
+      const q = await acceptedQuote(server, { items: MIXED });
+      const [first] = await stepIds(q);
+      const res = await request(server)
+        .delete(`/v1/progress/steps/${first}`)
+        .set(bearer(q.owner.accessToken))
+        .expect(409);
+      expect(res.body.message).toBe('금액이 있는 공정은 지울 수 없습니다');
+      await patch(first!, q.owner.accessToken, { name: '철거 공사' }).expect(200);
+      const body = (await progress(q).expect(200)).body;
+      expect(body.steps[0]).toMatchObject({
+        name: '철거 공사',
+        contractAmount: 200_000,
+      });
+      expect(body.steps).toHaveLength(3);
+    });
+
+    it('an added step is 0 won', async () => {
+      const q = await acceptedQuote(server, { items: MIXED });
+      const added = await request(server)
+        .post(`/v1/quotes/${q.quoteId}/progress/steps`)
+        .set(bearer(q.owner.accessToken))
+        .send({ name: '준공 청소' })
+        .expect(201);
+      expect(added.body.contractAmount).toBe(0);
     });
 
     it('PUT order reorders; a stale id set → 409', async () => {

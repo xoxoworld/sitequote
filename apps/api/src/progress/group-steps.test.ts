@@ -1,4 +1,4 @@
-import { groupSteps } from './group-steps.js';
+import { groupStepAmounts, groupSteps } from './group-steps.js';
 
 describe('groupSteps', () => {
   it('one step per trade name, in order of first appearance, names trimmed', () => {
@@ -15,5 +15,20 @@ describe('groupSteps', () => {
 
   it('no items, no steps', () => {
     expect(groupSteps([])).toEqual([]);
+  });
+});
+
+describe('groupStepAmounts', () => {
+  it('sums each trade name’s amounts, in groupSteps order', () => {
+    expect(
+      groupStepAmounts([
+        { name: ' 철거 ', amount: 100n },
+        { name: '골조', amount: 50n },
+        { name: '철거', amount: 20n },
+      ]),
+    ).toEqual([
+      { name: '철거', amount: 120n },
+      { name: '골조', amount: 50n },
+    ]);
   });
 });
