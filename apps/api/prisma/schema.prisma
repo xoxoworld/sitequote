@@ -15,25 +15,28 @@ model Tenant {
   name      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  users               User[]
-  invitations         Invitation[]
-  auditLogs           AuditLog[]
-  quoteRequests       QuoteRequest[]
-  quoteNumberCounters QuoteNumberCounter[]
-  quotes              Quote[]
-  quoteVersions       QuoteVersion[]
-  quoteItems          QuoteItem[]
-  quoteTransitions    QuoteTransition[]
-  customerLinks       CustomerLink[]
-  outboxMessages      OutboxMessage[]
-  notifications       Notification[]
-  quoteSnapshots      QuoteSnapshot[]
-  progressSteps       ProgressStep[]
-  stepPhotos          StepPhoto[]
-  demoState           DemoState?
-  integrationKeys     IntegrationKey[]
-  payments            Payment[]
-  paymentRefunds      PaymentRefund[]
+  users                User[]
+  invitations          Invitation[]
+  auditLogs            AuditLog[]
+  quoteRequests        QuoteRequest[]
+  quoteNumberCounters  QuoteNumberCounter[]
+  quotes               Quote[]
+  quoteVersions        QuoteVersion[]
+  quoteItems           QuoteItem[]
+  quoteTransitions     QuoteTransition[]
+  customerLinks        CustomerLink[]
+  outboxMessages       OutboxMessage[]
+  notifications        Notification[]
+  quoteSnapshots       QuoteSnapshot[]
+  progressSteps        ProgressStep[]
+  stepPhotos           StepPhoto[]
+  demoState            DemoState?
+  integrationKeys      IntegrationKey[]
+  payments             Payment[]
+  paymentRefunds       PaymentRefund[]
+  contractChanges      ContractChange[]
+  contractChangeLines  ContractChangeLine[]
+  contractChangeEvents ContractChangeEvent[]
 
   @@map("tenants")
 }
@@ -56,7 +59,7 @@ model User {
   role         Role
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   invitations      Invitation[]
   auditLogs        AuditLog[]
   quoteRequests    QuoteRequest[]
@@ -64,12 +67,14 @@ model User {
   quoteVersions    QuoteVersion[]
   quoteTransitions QuoteTransition[]
   customerLinks    CustomerLink[]
-  notifications    Notification[]    @relation("NotificationRecipient")
-  notificationsBy  Notification[]    @relation("NotificationActor")
+  notifications    Notification[]        @relation("NotificationRecipient")
+  notificationsBy  Notification[]        @relation("NotificationActor")
   stepsUpdated     ProgressStep[]
   stepPhotos       StepPhoto[]
   integrationKeys  IntegrationKey[]
   paymentRefunds   PaymentRefund[]
+  contractChanges  ContractChange[]
+  changeEvents     ContractChangeEvent[]
 
   @@unique([tenantId, id])
   @@map("users")
@@ -230,6 +235,15 @@ model QuoteVersion {
   subtotal                 BigInt      @default(0)
   vat                      BigInt      @default(0)
   total                    BigInt      @default(0)
+  /// The current contract (stage 11): the quote's amounts plus every accepted change.
+  /// Equal to subtotal · vat · total until a change is accepted; written with them while editable.
+  contractSupply           BigInt      @default(0) @map("contract_supply")
+  contractVat              BigInt      @default(0) @map("contract_vat")
+  contractTotal            BigInt      @default(0) @map("contract_total")
+  /// Accepted changes so far; billing compares it to learn a new contract.
+  contractRevision         Int         @default(0) @map("contract_revision")
+  /// Set while a claim is being created (30 s at most); a change is not sent meanwhile.
+  claimStartedAt           DateTime?   @map("claim_started_at") @db.Timestamptz
   /// Set while every step is done (and there is at least one); cleared when one is not.
   progressCompletedAt      DateTime?   @map("progress_completed_at") @db.Timestamptz
   /// The first time every step was done; never cleared (the completion email goes once).
@@ -250,6 +264,7 @@ model QuoteVersion {
   snapshot      QuoteSnapshot?
   steps         ProgressStep[]
   payments      Payment[]
+  changes       ContractChange[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, quoteId, versionNo])
@@ -340,6 +355,12 @@ enum NotificationKind {
   payment_completed
   /// The deposit was refunded, in full or in part (stage 9).
   payment_refunded
+  /// Contract changes (stage 11).
+  change_submitted
+  change_approved
+  change_rejected
+  change_accepted
+  change_declined
 
   @@map("notification_kind")
 }
@@ -379,6 +400,7 @@ enum OutboxKind {
   step_photo
   step_photo_delete
   progress_complete_email
+  contract_change_email
 
   @@map("outbox_kind")
 }
@@ -438,24 +460,26 @@ enum StepStatus {
 
 /// One construction step of an accepted version (spec stage 6). Created on acceptance, one per trade name.
 model ProgressStep {
-  id          String     @id @default(uuid()) @db.Uuid
-  tenantId    String     @map("tenant_id") @db.Uuid
-  versionId   String     @map("version_id") @db.Uuid
-  position    Int
-  name        String
-  startDate   DateTime?  @map("start_date") @db.Date
-  endDate     DateTime?  @map("end_date") @db.Date
-  status      StepStatus @default(pending)
+  id              String     @id @default(uuid()) @db.Uuid
+  tenantId        String     @map("tenant_id") @db.Uuid
+  versionId       String     @map("version_id") @db.Uuid
+  position        Int
+  name            String
+  startDate       DateTime?  @map("start_date") @db.Date
+  endDate         DateTime?  @map("end_date") @db.Date
+  status          StepStatus @default(pending)
   /// 0–100; 100 when done, 0 when pending.
-  percent     Int        @default(0)
+  percent         Int        @default(0)
   /// The supply amount of the trade the step was made from at acceptance; 0 for added steps.
   /// A step above 0 cannot be deleted, so a version's step amounts add up to its subtotal.
-  contractAmount BigInt  @default(0) @map("contract_amount")
+  contractAmount  BigInt     @default(0) @map("contract_amount")
+  /// Set when an accepted change moved contractAmount; cleared when the percent is next saved.
+  amountChangedAt DateTime?  @map("amount_changed_at") @db.Timestamptz
   /// Staff only: never in a customer response.
-  memo        String?
-  updatedById String?    @map("updated_by_id") @db.Uuid
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  memo            String?
+  updatedById     String?    @map("updated_by_id") @db.Uuid
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
   tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   version   QuoteVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
@@ -500,12 +524,12 @@ model StepPhoto {
 /// One row, for the demo company: when its data was last reset, and today's example quotes.
 /// The version ids are plain values: deleting quotes never waits on this row.
 model DemoState {
-  tenantId          String   @id @map("tenant_id") @db.Uuid
-  resetAt           DateTime @map("reset_at") @db.Timestamptz
-  pendingVersionId  String   @map("pending_version_id") @db.Uuid
-  progressVersionId String   @map("progress_version_id") @db.Uuid
+  tenantId            String   @id @map("tenant_id") @db.Uuid
+  resetAt             DateTime @map("reset_at") @db.Timestamptz
+  pendingVersionId    String   @map("pending_version_id") @db.Uuid
+  progressVersionId   String   @map("progress_version_id") @db.Uuid
   /// Version ids whose billing claims are still to be cleared (stage 10); [] once billing has.
-  billingResetPending Json   @default("[]") @map("billing_reset_pending")
+  billingResetPending Json     @default("[]") @map("billing_reset_pending")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
 
@@ -614,4 +638,89 @@ model PaymentRefund {
 
   @@unique([tenantId, id])
   @@map("payment_refunds")
+}
+
+enum ChangeStatus {
+  draft
+  in_review
+  ready_to_send
+  sent
+  accepted
+  declined
+  withdrawn
+
+  @@map("change_status")
+}
+
+/// A change order on an accepted version (stage 11): signed lines on top of the current contract.
+model ContractChange {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  versionId     String       @map("version_id") @db.Uuid
+  /// 1, 2, … within the version.
+  changeNo      Int          @map("change_no")
+  status        ChangeStatus @default(draft)
+  title         String
+  authorId      String       @map("author_id") @db.Uuid
+  /// The contract revision the lines were written against; acceptance refuses another.
+  baseRevision  Int          @map("base_revision")
+  /// Computed by the server on every save.
+  supplyDelta   BigInt       @default(0) @map("supply_delta")
+  vatDelta      BigInt       @default(0) @map("vat_delta")
+  totalDelta    BigInt       @default(0) @map("total_delta")
+  declineReason String?      @map("decline_reason")
+  decidedAt     DateTime?    @map("decided_at") @db.Timestamptz
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  version QuoteVersion          @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  author  User                  @relation(fields: [tenantId, authorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lines   ContractChangeLine[]
+  events  ContractChangeEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([versionId, changeNo])
+  @@map("contract_changes")
+}
+
+model ContractChangeLine {
+  id          String  @id @default(uuid()) @db.Uuid
+  tenantId    String  @map("tenant_id") @db.Uuid
+  changeId    String  @map("change_id") @db.Uuid
+  position    Int
+  /// The trade (a step name); a new name makes a new step on acceptance.
+  name        String
+  description String?
+  /// Signed supply amount, never 0.
+  amount      BigInt
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  change ContractChange @relation(fields: [tenantId, changeId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([changeId, name])
+  @@map("contract_change_lines")
+}
+
+/// One row per status change, like quote_transitions.
+model ContractChangeEvent {
+  id         String       @id @default(uuid()) @db.Uuid
+  tenantId   String       @map("tenant_id") @db.Uuid
+  changeId   String       @map("change_id") @db.Uuid
+  /// Null when the customer acted.
+  actorId    String?      @map("actor_id") @db.Uuid
+  action     String
+  fromStatus ChangeStatus @map("from_status")
+  toStatus   ChangeStatus @map("to_status")
+  reason     String?
+  clientIp   String?      @map("client_ip")
+  userAgent  String?      @map("user_agent")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  change ContractChange @relation(fields: [tenantId, changeId], references: [tenantId, id], onDelete: Cascade, onUpdate: Restrict)
+  actor  User?          @relation(fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([changeId, createdAt])
+  @@map("contract_change_events")
 }

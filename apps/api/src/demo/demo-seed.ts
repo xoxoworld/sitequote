@@ -318,6 +318,9 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
       subtotal: totals.subtotal,
       vat: totals.vat,
       total: totals.total,
+      contractSupply: totals.subtotal,
+      contractVat: totals.vat,
+      contractTotal: totals.total,
       createdAt,
       ...(completedAt && {
         progressCompletedAt: completedAt,

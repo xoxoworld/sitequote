@@ -209,7 +209,12 @@ export type NotificationKind =
   | "expiring_soon"
   | "request_received"
   | "payment_completed"
-  | "payment_refunded";
+  | "payment_refunded"
+  | "change_submitted"
+  | "change_approved"
+  | "change_rejected"
+  | "change_accepted"
+  | "change_declined";
 
 export type NotificationView<D = string> = {
   id: string;

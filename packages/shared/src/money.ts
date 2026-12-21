@@ -55,3 +55,33 @@ export function computeTotals(items: ItemInput[]): {
   }
   return { lines, subtotal, vat, total };
 }
+
+export type Contract = { supply: bigint; vat: bigint; total: bigint };
+
+/**
+ * A contract change on top of the current contract (stage 11): VAT is recomputed on the whole new
+ * supply (10%, rounded down), so the deltas are the difference of two contracts.
+ */
+export function changeTotals(
+  contract: Contract,
+  lines: { amount: bigint }[],
+): {
+  supplyDelta: bigint;
+  vatDelta: bigint;
+  totalDelta: bigint;
+  supplyAfter: bigint;
+  vatAfter: bigint;
+  totalAfter: bigint;
+} {
+  const supplyAfter = lines.reduce((s, l) => s + l.amount, contract.supply);
+  const vatAfter = supplyAfter > 0n ? supplyAfter / 10n : 0n;
+  const totalAfter = supplyAfter + vatAfter;
+  return {
+    supplyDelta: supplyAfter - contract.supply,
+    vatDelta: vatAfter - contract.vat,
+    totalDelta: totalAfter - contract.total,
+    supplyAfter,
+    vatAfter,
+    totalAfter,
+  };
+}

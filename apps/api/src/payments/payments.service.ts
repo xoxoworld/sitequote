@@ -134,7 +134,7 @@ export class PaymentsService {
       const version = await tx.quoteVersion.findFirstOrThrow({
         where: { id: link.versionId },
         select: {
-          total: true,
+          contractTotal: true,
           quote: {
             select: {
               number: true,
@@ -162,7 +162,7 @@ export class PaymentsService {
           'PAYMENT_PROCESSING',
           'The payment is being confirmed',
         );
-      const amount = depositAmount(version.total);
+      const amount = depositAmount(version.contractTotal);
       if (amount <= 0n) throw new NotFoundException();
       // Reusing the open order renews its age, so the 30-minute sweep does not expire an order
       // whose payment window has just been opened.
@@ -345,7 +345,7 @@ export class PaymentsService {
       step = await db.$transaction(async (tx) => {
         const version = await tx.quoteVersion.findFirst({
           where: { quoteId: ref.quoteId, versionNo: ref.versionNo },
-          select: { id: true, status: true, total: true },
+          select: { id: true, status: true, contractTotal: true },
         });
         if (version?.status !== 'accepted') throw new NotFoundException();
         await this.tenantDb.lockVersion(tx, version.id);
@@ -964,7 +964,7 @@ export class PaymentsService {
     const db = this.tenantDb.for(link.tenantId);
     const version = await db.quoteVersion.findFirstOrThrow({
       where: { id: link.versionId },
-      select: { id: true, total: true },
+      select: { id: true, contractTotal: true },
     });
     // Non-null: the version has an order, whose amount is above 0 (a check constraint).
     return (await publicDeposit(db, version))!;

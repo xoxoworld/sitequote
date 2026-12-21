@@ -102,6 +102,9 @@ const SCOPED_MODELS = [
   'integrationKey',
   'payment',
   'paymentRefund',
+  'contractChange',
+  'contractChangeLine',
+  'contractChangeEvent',
 ] as const;
 type ScopedModel = (typeof SCOPED_MODELS)[number];
 
