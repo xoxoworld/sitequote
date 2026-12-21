@@ -6,8 +6,11 @@ import { signBilling } from './billing-signature.js';
 
 /** A read waits this long; a sleeping free Render instance answers reads once it is up. */
 export const READ_TIMEOUT_MS = 5_000;
-/** A write may wake billing first (about 30 s on the free plan). */
-export const WRITE_TIMEOUT_MS = 30_000;
+/**
+ * A write may wake billing first (about 30 s on the free plan). Under the web's own 30 s limit
+ * for a POST, so staff get the "waking up" message from here rather than a bare timeout.
+ */
+export const WRITE_TIMEOUT_MS = 25_000;
 
 export type BillingLine = {
   stepId: string;

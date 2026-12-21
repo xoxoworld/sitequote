@@ -1,6 +1,7 @@
 import type { QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
+import { BillingSection } from "@/components/billing/BillingSection";
 import { DepositStaffPanel } from "@/components/DepositStaffPanel";
 import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
@@ -123,6 +124,8 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
       )}
 
       {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
+
+      {version.status === "accepted" && <BillingSection quoteId={id} versionNo={versionNo} />}
 
       <section className={styles.history}>
         <h2>이력</h2>

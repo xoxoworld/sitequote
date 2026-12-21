@@ -288,30 +288,26 @@ test.describe("a stale page", () => {
     page,
   }) => {
     const { quoteId } = await acceptedQuote(`공정삭제됨${Date.now()}`);
-    await page.goto(`/quotes/${quoteId}`);
-    const waterproofing = step(page, "방수");
-    await waterproofing.getByRole("button", { name: "기록" }).click();
-    await waterproofing.getByLabel("상태").selectOption("done");
-
     const { managerToken } = users();
-    const { steps } = await call<{ steps: { id: string; name: string }[] }>(
-      "GET",
-      `/quotes/${quoteId}/progress`,
-      undefined,
+    // Only a step without a trade amount (one staff added) can be deleted.
+    const added = await call<{ id: string }>(
+      "POST",
+      `/quotes/${quoteId}/progress/steps`,
+      { name: "보수" },
       managerToken,
     );
-    await call(
-      "DELETE",
-      `/progress/steps/${steps.find((s) => s.name === "방수")!.id}`,
-      undefined,
-      managerToken,
-    );
+    await page.goto(`/quotes/${quoteId}`);
+    const repair = step(page, "보수");
+    await repair.getByRole("button", { name: "기록" }).click();
+    await repair.getByLabel("상태").selectOption("done");
 
-    await waterproofing.getByRole("button", { name: "저장" }).click();
+    await call("DELETE", `/progress/steps/${added.id}`, undefined, managerToken);
+
+    await repair.getByRole("button", { name: "저장" }).click();
     await expect(
       page.getByText("다른 사람이 이미 지웠습니다. 화면을 새로 고쳤습니다."),
     ).toBeVisible();
-    await expect(page.locator("[data-step]")).toHaveCount(1);
+    await expect(page.locator("[data-step]")).toHaveCount(2);
     await expect(page.getByText("다른 사람이 이미 지웠습니다. 화면을 새로 고쳤습니다.")).toBeVisible();
   });
 });
