@@ -36,6 +36,7 @@ export function ClaimActions(props: {
               markClaimPaid(props.quoteId, props.versionNo, props.claimId),
             )
           }
+          aria-label={`${props.round}회차 입금 확인`}
         >
           입금 확인
         </button>
@@ -63,6 +64,8 @@ export function ClaimActions(props: {
                 maxLength={200}
                 placeholder="취소 사유"
                 onChange={(e) => setReason(e.target.value)}
+                // The cancel button unmounts on open; keyboard focus moves here instead.
+                autoFocus
               />
             </label>
             <button
@@ -85,6 +88,7 @@ export function ClaimActions(props: {
             type="button"
             className="button-danger"
             onClick={() => setCanceling(true)}
+            aria-label={`${props.round}회차 취소`}
           >
             취소
           </button>
