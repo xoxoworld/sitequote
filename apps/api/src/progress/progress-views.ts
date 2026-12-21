@@ -20,6 +20,7 @@ export type StepRow = {
   percent: number;
   contractAmount: bigint;
   memo: string | null;
+  amountChangedAt?: Date | null;
   updatedAt: Date;
   photos?: { id: string; state: PhotoState; createdAt: Date }[];
 };
@@ -48,6 +49,7 @@ export function stepView(s: StepRow): StepView<Date> {
     percent: s.percent,
     contractAmount: won(s.contractAmount),
     memo: s.memo,
+    amountChanged: !!s.amountChangedAt && s.percent > 0 && s.percent < 100,
     photos: (s.photos ?? []).map((p) => ({
       id: p.id,
       state: p.state,

@@ -10,12 +10,15 @@ import {
 import type {
   ContractChangesView,
   ContractChangeView,
+  PublicContractView,
 } from '@sitequote/shared';
+import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { QuoteVersion } from '../generated/prisma/client.js';
 import { BillingClient } from '../billing/billing.client.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { StepsService } from '../progress/steps.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PAID_STATUSES } from '../payments/payment-views.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
@@ -34,6 +37,8 @@ import type { SaveChangeDto } from './changes.dto.js';
 export const OPEN_EXISTS = '진행 중인 변경 견적이 있습니다';
 export const CLAIM_IN_FLIGHT =
   '청구를 만드는 중입니다. 잠시 뒤 다시 보내 주세요.';
+export const STALE_BASE =
+  '계약이 그사이 바뀌었습니다. 새 변경 견적을 만들어 주세요.';
 const ASLEEP = '청구 서비스를 깨우는 중입니다. 잠시 뒤 다시 시도해 주세요.';
 /** A claim is with billing for 25 s at most; an older mark is a claim that never finished. */
 const CLAIM_WINDOW_MS = 30_000;
@@ -64,6 +69,8 @@ export class ChangesService {
     private readonly bus: NotificationBus,
     private readonly billing: BillingClient,
     private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
+    private readonly steps: StepsService,
   ) {}
 
   async list(
@@ -244,6 +251,145 @@ export class ChangesService {
     );
     if (emailed) this.outbox.kick();
     return view;
+  }
+
+  /**
+   * The customer accepts or declines the sent change, once: the same decision again answers as
+   * before (null), another one is 409. Accepting moves the steps, the contract and its revision
+   * in this transaction. Publishes after commit.
+   */
+  async decide(
+    tenantId: string,
+    versionId: string,
+    changeNo: number,
+    action: 'accept' | 'decline',
+    reason: string | undefined,
+    meta: { clientIp?: string; userAgent?: string },
+  ): Promise<void> {
+    const db = this.tenantDb.for(tenantId);
+    const out = await db.$transaction(async (tx) => {
+      const locked = await this.tenantDb.lockVersion(tx, versionId);
+      if (locked?.status !== 'accepted') throw new NotFoundException();
+      const version = await tx.quoteVersion.findFirstOrThrow({
+        where: { id: versionId },
+      });
+      const change = await this.findChange(tx, versionId, changeNo);
+      if (change.status === CHANGE_TRANSITIONS[action].to) return null;
+      if (!['sent', 'accepted', 'declined', 'withdrawn'].includes(change.status))
+        throw new NotFoundException();
+      if (change.status !== 'sent')
+        throw new ConflictException('Already handled');
+      if (action === 'accept') await this.apply(tx, version, change);
+      await this.audit.record(
+        tx,
+        { id: null, tenantId },
+        action === 'accept'
+          ? 'contract_change.accepted'
+          : 'contract_change.declined',
+        change.id,
+        { changeNo, totalDelta: Number(change.totalDelta) },
+      );
+      const userIds = await this.transition(
+        tx,
+        { id: null, tenantId },
+        change,
+        action,
+        { reason, ...meta },
+      );
+      return { userIds, quoteId: version.quoteId };
+    });
+    if (out) {
+      this.bus.publish(out);
+      this.outbox.kick();
+    }
+  }
+
+  /** The customer's view of an accepted version's contract: no staff details. */
+  async forCustomer(
+    db: Pick<TenantTx, 'contractChange'>,
+    version: QuoteVersion,
+  ): Promise<PublicContractView<Date>> {
+    const rows = await db.contractChange.findMany({
+      where: { versionId: version.id, status: { in: ['accepted', 'sent'] } },
+      orderBy: { changeNo: 'asc' },
+      include: { lines: { orderBy: { position: 'asc' } } },
+    });
+    const sent = rows.find((c) => c.status === 'sent');
+    const supplyAfter = version.contractSupply + (sent?.supplyDelta ?? 0n);
+    const vatAfter = version.contractVat + (sent?.vatDelta ?? 0n);
+    return {
+      originalTotal: Number(version.total),
+      currentTotal: Number(version.contractTotal),
+      accepted: rows
+        .filter((c) => c.status === 'accepted')
+        .map((c) => ({
+          changeNo: c.changeNo,
+          title: c.title,
+          decidedAt: c.decidedAt!,
+          totalDelta: Number(c.totalDelta),
+        })),
+      pending: sent
+        ? {
+            changeNo: sent.changeNo,
+            title: sent.title,
+            lines: sent.lines.map((l) => ({
+              name: l.name,
+              description: l.description,
+              amount: Number(l.amount),
+            })),
+            supplyDelta: Number(sent.supplyDelta),
+            vatDelta: Number(sent.vatDelta),
+            totalDelta: Number(sent.totalDelta),
+            supplyAfter: Number(supplyAfter),
+            vatAfter: Number(vatAfter),
+            totalAfter: Number(supplyAfter + vatAfter),
+          }
+        : null,
+    };
+  }
+
+  /** Moves the steps and the contract to what the change says (spec "공종 맞추기"). */
+  private async apply(
+    tx: TenantTx,
+    version: QuoteVersion,
+    change: { id: string; baseRevision: number },
+  ): Promise<void> {
+    if (change.baseRevision !== version.contractRevision)
+      throw new ConflictException(STALE_BASE);
+    const { matched, totals } = await this.checkLines(tx, version, change.id);
+    const now = new Date();
+    for (const m of matched.filter((m) => m.stepId))
+      await tx.progressStep.update({
+        where: { id: m.stepId! },
+        data: { contractAmount: m.amountAfter, amountChangedAt: now },
+      });
+    const added = matched.filter((m) => !m.stepId);
+    if (added.length > 0) {
+      const last = await tx.progressStep.findFirst({
+        where: { versionId: version.id },
+        orderBy: { position: 'desc' },
+        select: { position: true },
+      });
+      await tx.progressStep.createMany({
+        data: added.map((m, i) => ({
+          tenantId: version.tenantId,
+          versionId: version.id,
+          position: (last?.position ?? -1) + 1 + i,
+          name: m.name,
+          contractAmount: m.amountAfter,
+        })),
+      });
+    }
+    await tx.quoteVersion.update({
+      where: { id: version.id },
+      data: {
+        contractSupply: totals.supplyAfter,
+        contractVat: totals.vatAfter,
+        contractTotal: totals.totalAfter,
+        contractRevision: version.contractRevision + 1,
+      },
+    });
+    await this.steps.syncCompletion(tx, version.tenantId, version.id);
   }
 
   /**

@@ -160,6 +160,10 @@ export class StepsService {
           endDate: toDate(endDate),
           status: next.status,
           percent: next.percent,
+          // Saving the progress is the staff's answer to "the amount changed" (stage 11).
+          ...((dto.percent !== undefined || dto.status !== undefined) && {
+            amountChangedAt: null,
+          }),
           updatedById: actor.id,
         },
         include: WITH_PHOTOS,

@@ -16,6 +16,8 @@ export type AuditAction =
   | 'payment.refunded'
   | 'payment.refund_failed'
   | 'payment.reconciled'
+  | 'contract_change.accepted'
+  | 'contract_change.declined'
   | 'billing.claim_created'
   | 'billing.claim_paid'
   | 'billing.claim_canceled';

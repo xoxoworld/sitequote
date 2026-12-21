@@ -196,6 +196,8 @@ export type PublicQuoteView<D = string> = {
   payment: PublicDeposit<D> | null;
   /** Progress claims; null while billing is off or not answering, or before acceptance. */
   billing: PublicBilling<D> | null;
+  /** Contract changes (stage 11); null before acceptance. */
+  contract: PublicContractView<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -259,6 +261,8 @@ export type StepView<D = string> = {
   contractAmount: number;
   /** Staff only; never in a customer response. */
   memo: string | null;
+  /** An accepted change moved the amount of this step in progress; clears when its percent is saved. */
+  amountChanged: boolean;
   /** Oldest first. */
   photos: StepPhotoView<D>[];
   updatedAt: D;
