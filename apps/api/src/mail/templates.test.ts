@@ -2,6 +2,7 @@ import {
   expiryReminderEmail,
   linkEmail,
   progressCompleteEmail,
+  contractChangeEmail,
 } from './templates.js';
 
 const base = {
@@ -52,5 +53,21 @@ describe('progress complete email', () => {
       expect(m.html).toContain(part);
     }
     expect(m.html).toContain('진행 상황 보기');
+  });
+});
+
+describe('contract change email', () => {
+  it('names the change and asks the customer to decide on the link', () => {
+    const m = contractChangeEmail({
+      ...base,
+      changeNo: 2,
+      title: '욕실 타일 <고급형>',
+    });
+    expect(m.subject).toBe(
+      '[자연건축] 견적서 Q-2027-0012의 계약 변경 2번을 확인해 주세요',
+    );
+    expect(m.text).toContain('욕실 타일 <고급형>');
+    expect(m.text).toContain(base.linkUrl);
+    expect(m.html).toContain('욕실 타일 &lt;고급형&gt;');
   });
 });

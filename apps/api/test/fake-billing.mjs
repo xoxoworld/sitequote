@@ -38,6 +38,9 @@ export async function startFakeBilling(secret) {
     setDelay(ms) {
       delayMs = ms;
     },
+    contractOf(tenant, version) {
+      return contracts.get(`${tenant}|${version}`) ?? null;
+    },
     loseNext() {
       lose = true;
     },
@@ -99,19 +102,52 @@ export async function startFakeBilling(secret) {
     if (traded !== contract.supply)
       return err(400, 'trades_mismatch', '공종 금액 합이 계약과 다릅니다');
     const id = `${body.tenantId}|${body.versionId}`;
-    const known = contracts.get(id);
-    if (known && JSON.stringify(known) !== JSON.stringify(contract))
-      return err(409, 'contract_mismatch', '계약 금액이 다릅니다');
-    contracts.set(id, contract);
     const list = rounds.get(id) ?? [];
     const prior = list.filter(valid);
     const sum = (k) => prior.reduce((s, c) => s + c[k], 0);
     const lastLines = new Map(
       (prior.at(-1)?.lines ?? []).map((l) => [l.stepId, l.cumulativeSupply]),
     );
-    const final = trades.every((t) => t.percent === 100);
+    // Contract revisions (billing 11a): a higher one amends, a lower one is late.
+    const revision = contract.revision ?? 0;
+    const amounts = {
+      supply: contract.supply,
+      vat: contract.vat,
+      total: contract.total,
+    };
+    const known = contracts.get(id);
+    if (known && revision < known.revision)
+      return err(409, 'stale_contract', '계약 금액이 더 최근에 바뀌었습니다.');
+    if (known && revision > known.revision) {
+      const byStep = new Map(trades.map((t) => [t.stepId, t.amount]));
+      const below =
+        amounts.supply < sum('supply') ||
+        amounts.total - sum('supply') - sum('vat') <
+          depositHeld - sum('depositDeduction') ||
+        [...lastLines].some(
+          ([step, cum]) => cum > 0 && (byStep.get(step) ?? 0) < cum,
+        );
+      if (below)
+        return err(
+          409,
+          'contract_below_claimed',
+          '바뀐 계약 금액이 이미 청구한 금액보다 작습니다.',
+        );
+    } else if (
+      known &&
+      JSON.stringify({
+        supply: known.supply,
+        vat: known.vat,
+        total: known.total,
+      }) !== JSON.stringify(amounts)
+    )
+      return err(409, 'contract_mismatch', '계약 금액이 다릅니다');
     const lines = trades.map((t) => {
-      const cumulativeSupply = Math.floor((t.amount * t.percent) / 100);
+      const before = lastLines.get(t.stepId) ?? 0;
+      const cumulativeSupply = Math.max(
+        Math.floor((t.amount * t.percent) / 100),
+        before,
+      );
       return {
         stepId: t.stepId,
         tradeName: t.name,
@@ -121,8 +157,10 @@ export async function startFakeBilling(secret) {
         thisSupply: cumulativeSupply - (lastLines.get(t.stepId) ?? 0),
       };
     });
-    const supply =
-      lines.reduce((s, l) => s + l.cumulativeSupply, 0) - sum('supply');
+    const cumulative = lines.reduce((s, l) => s + l.cumulativeSupply, 0);
+    const final =
+      trades.every((t) => t.percent === 100) || cumulative >= contract.supply;
+    const supply = cumulative - sum('supply');
     if (supply <= 0)
       return err(400, 'nothing_to_claim', '청구할 금액이 없습니다');
     const vat = final
@@ -130,13 +168,17 @@ export async function startFakeBilling(secret) {
       : Math.floor((supply * 10) / 100);
     const gross = supply + vat;
     const remaining = Math.max(0, depositHeld - sum('depositDeduction'));
+    const floor = Math.max(
+      0,
+      remaining - (contract.total - sum('supply') - sum('vat') - gross),
+    );
     const depositDeduction = Math.min(
       gross,
       final
         ? remaining
         : Math.min(
             remaining,
-            Math.floor((gross * depositHeld) / contract.total),
+            Math.max(floor, Math.floor((gross * depositHeld) / contract.total)),
           ),
     );
     const claim = {
@@ -157,6 +199,7 @@ export async function startFakeBilling(secret) {
       lines,
       depositHeld,
     };
+    contracts.set(id, { ...amounts, revision });
     list.push(claim);
     rounds.set(id, list);
     byKey.set(`${body.tenantId}|${key}`, { claim, hash });

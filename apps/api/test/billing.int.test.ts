@@ -268,6 +268,151 @@ describe('staff billing api', () => {
       .expect(404);
     expect(b.fake.calls).toHaveLength(0);
   });
+
+  describe('with contract changes (stage 11)', () => {
+    const versionOf = (q: Company) =>
+      b.prisma.quoteVersion.findFirstOrThrow({ where: { quoteId: q.quoteId } });
+    /** What an accepted change that cut 골조 to 480,000 leaves behind. */
+    const cutFrame = async (q: Company) => {
+      const v = await versionOf(q);
+      const [, frame] = await stepIds(q);
+      await b.prisma.progressStep.update({
+        where: { id: frame! },
+        data: { contractAmount: 480_000n },
+      });
+      await b.prisma.quoteVersion.update({
+        where: { id: v.id },
+        data: {
+          contractSupply: 680_000n,
+          contractVat: 68_000n,
+          contractTotal: 748_000n,
+          contractRevision: 1,
+        },
+      });
+    };
+    const sentChange = async (q: Company) => {
+      const base = `/v1/quotes/${q.quoteId}/versions/1/changes`;
+      await request(b.server)
+        .post(base)
+        .set(bearer(q.estimator.accessToken))
+        .send({ title: 'x', lines: [{ name: '골조', amount: 100_000 }] })
+        .expect(201);
+      await request(b.server)
+        .post(`${base}/1/submit`)
+        .set(bearer(q.estimator.accessToken))
+        .expect(201);
+      await request(b.server)
+        .post(`${base}/1/approve`)
+        .set(bearer(q.manager.accessToken))
+        .expect(201);
+      await request(b.server)
+        .post(`${base}/1/send`)
+        .set(bearer(q.manager.accessToken))
+        .expect(201);
+    };
+
+    it('a change with the customer blocks claims', async () => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      await sentChange(q);
+      const res = await create(q).expect(409);
+      expect(res.body.message).toBe('고객이 검토 중인 변경 견적이 있습니다');
+      const view = (
+        await request(b.server)
+          .get(path(q))
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body;
+      expect(view.allowedActions).toEqual([]);
+    });
+
+    it('a claim sends the current contract and its revision, and clears the in-flight mark', async () => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo, frame] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      await setPercent(q, frame!, 60);
+      await create(q).expect(201);
+      expect(
+        b.fake.calls.find((c) => c.method === 'POST')!.body.contract,
+      ).toEqual({
+        supply: 1_000_000,
+        vat: 100_000,
+        total: 1_100_000,
+        revision: 0,
+      });
+      expect((await versionOf(q)).claimStartedAt).toBeNull();
+      b.fake.failNext(503);
+      await setPercent(q, frame!, 70);
+      await create(q).expect(503);
+      expect((await versionOf(q)).claimStartedAt).toBeNull();
+    });
+
+    it('marks the version while billing works on the claim', async () => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      b.fake.setDelay(600);
+      const pending = create(q).then((r) => r.status);
+      await new Promise((r) => setTimeout(r, 300));
+      expect((await versionOf(q)).claimStartedAt).not.toBeNull();
+      expect(await pending).toBe(201);
+      b.fake.setDelay(0);
+    });
+
+    it('the summary total is the current contract, before and after billing learns it', async () => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo, frame] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      await setPercent(q, frame!, 60);
+      await create(q).expect(201);
+      await cutFrame(q);
+      const view = (
+        await request(b.server)
+          .get(path(q))
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body;
+      expect(view.summary).toMatchObject({
+        contractTotal: 748_000,
+        remainingContract: 0,
+      });
+    });
+
+    it('after a cut, the cut trade claims nothing', async () => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo, frame] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      await setPercent(q, frame!, 60);
+      await create(q).expect(201);
+      await cutFrame(q);
+      const res = await create(q).expect(400);
+      expect(res.body.message).toBe('청구할 금액이 없습니다');
+      const v = await versionOf(q);
+      // Billing never learned the cut: nothing was claimed at revision 1.
+      expect(b.fake.contractOf(v.tenantId, v.id)).toMatchObject({
+        revision: 0,
+      });
+    });
+
+    it.each([
+      [
+        'stale_contract',
+        '계약 금액이 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.',
+      ],
+      [
+        'contract_below_claimed',
+        '변경 후 공종 금액이 이미 청구한 금액보다 작습니다.',
+      ],
+    ])('%s is 409 in the staff words', async (code, message) => {
+      const q = await acceptedQuote(b.server, { items: ITEMS });
+      const [demo] = await stepIds(q);
+      await setPercent(q, demo!, 100);
+      b.fake.failNext(409, code);
+      const res = await create(q).expect(409);
+      expect(res.body.message).toBe(message);
+    });
+  });
 });
 
 describe('billing off', () => {

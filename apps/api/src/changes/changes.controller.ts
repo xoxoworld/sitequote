@@ -78,4 +78,24 @@ export class ChangesController {
   ) {
     return this.changes.review(actor, id, no, changeNo, 'reject', body.reason);
   }
+
+  @Post(':changeNo/send')
+  send(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', ParseIntPipe) no: number,
+    @Param('changeNo', ParseIntPipe) changeNo: number,
+  ) {
+    return this.changes.send(actor, id, no, changeNo);
+  }
+
+  @Post(':changeNo/withdraw')
+  withdraw(
+    @CurrentUser() actor: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('no', ParseIntPipe) no: number,
+    @Param('changeNo', ParseIntPipe) changeNo: number,
+  ) {
+    return this.changes.withdraw(actor, id, no, changeNo);
+  }
 }

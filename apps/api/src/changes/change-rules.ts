@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { changeTotals, type Contract } from '@sitequote/shared';
 
 export const DUPLICATE_STEPS = '같은 이름의 금액 있는 공정이 둘 이상입니다';
@@ -48,4 +48,39 @@ export function checkAmounts(
   if (totals.totalAfter < depositReceived)
     throw new BadRequestException(BELOW_DEPOSIT);
   return totals;
+}
+
+export const BELOW_CLAIMED =
+  '변경 후 공종 금액이 이미 청구한 금액보다 작습니다.';
+export const DEPOSIT_LEFT =
+  '남은 계약 금액이 아직 차감하지 않은 계약금보다 작아집니다.';
+
+/**
+ * The send-time checks against billing's rounds (409): no trade below what its latest valid
+ * round claimed, and enough of the contract left for the deposit still to deduct (billing 11a
+ * refuses both, so an accepted change could otherwise block every later claim).
+ */
+export function checkClaims(
+  claims: {
+    status: string;
+    gross: number;
+    depositDeduction: number;
+    lines: { stepId: string; cumulativeSupply: number }[];
+  }[],
+  matched: MatchedLine[],
+  totalAfter: bigint,
+  depositHeld: bigint,
+): void {
+  const valid = claims.filter((c) => c.status !== 'canceled');
+  const latest = new Map(
+    valid.at(-1)?.lines.map((l) => [l.stepId, BigInt(l.cumulativeSupply)]) ??
+      [],
+  );
+  for (const m of matched)
+    if (m.stepId && m.amountAfter < (latest.get(m.stepId) ?? 0n))
+      throw new ConflictException(BELOW_CLAIMED);
+  const gross = valid.reduce((s, c) => s + BigInt(c.gross), 0n);
+  const deducted = valid.reduce((s, c) => s + BigInt(c.depositDeduction), 0n);
+  if (totalAfter - gross < depositHeld - deducted)
+    throw new ConflictException(DEPOSIT_LEFT);
 }

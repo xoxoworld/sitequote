@@ -15,6 +15,7 @@ import type { OutboxMessage } from '../generated/prisma/client.js';
 import { deriveLinkToken } from '../links/link-token.js';
 import { MAILER, type Mail, type Mailer } from '../mail/mailer.js';
 import {
+  contractChangeEmail,
   expiryReminderEmail,
   linkEmail,
   progressCompleteEmail,
@@ -192,17 +193,23 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     const rendered =
       row.kind === 'quote_link_email'
         ? linkEmail(input)
-        : row.kind === 'progress_complete_email'
-          ? progressCompleteEmail({
+        : row.kind === 'contract_change_email'
+          ? contractChangeEmail({
               ...input,
-              closesOn: seoulDate(
-                closesAt(
-                  link.version.progressCompletedAt ??
-                    link.version.progressFirstCompletedAt,
-                )!,
-              ),
+              changeNo: Number((row.payload as { changeNo: string }).changeNo),
+              title: (row.payload as { title: string }).title,
             })
-          : expiryReminderEmail(input);
+          : row.kind === 'progress_complete_email'
+            ? progressCompleteEmail({
+                ...input,
+                closesOn: seoulDate(
+                  closesAt(
+                    link.version.progressCompletedAt ??
+                      link.version.progressFirstCompletedAt,
+                  )!,
+                ),
+              })
+            : expiryReminderEmail(input);
     return {
       to: request.customerEmail,
       ...rendered,

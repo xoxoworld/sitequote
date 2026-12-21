@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type {
   ContractChangesView,
@@ -11,11 +13,13 @@ import type {
 } from '@sitequote/shared';
 import type { Principal } from '../auth/principal.js';
 import type { QuoteVersion } from '../generated/prisma/client.js';
+import { BillingClient } from '../billing/billing.client.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
+import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { PAID_STATUSES } from '../payments/payment-views.js';
 import { TenantDb, type TenantTx } from '../tenancy/tenant-db.js';
-import { checkAmounts, matchSteps } from './change-rules.js';
+import { checkAmounts, checkClaims, matchSteps } from './change-rules.js';
 import {
   CHANGE_TRANSITIONS,
   changeActions,
@@ -28,6 +32,11 @@ import { CHANGE_INCLUDE, changeView } from './change-views.js';
 import type { SaveChangeDto } from './changes.dto.js';
 
 export const OPEN_EXISTS = '진행 중인 변경 견적이 있습니다';
+export const CLAIM_IN_FLIGHT =
+  '청구를 만드는 중입니다. 잠시 뒤 다시 보내 주세요.';
+const ASLEEP = '청구 서비스를 깨우는 중입니다. 잠시 뒤 다시 시도해 주세요.';
+/** A claim is with billing for 25 s at most; an older mark is a claim that never finished. */
+const CLAIM_WINDOW_MS = 30_000;
 const DUPLICATE_LINE = '같은 공종은 한 줄에만 적어 주세요';
 
 const KIND = {
@@ -53,6 +62,8 @@ export class ChangesService {
     private readonly tenantDb: TenantDb,
     private readonly notifications: NotificationsService,
     private readonly bus: NotificationBus,
+    private readonly billing: BillingClient,
+    private readonly outbox: OutboxService,
   ) {}
 
   async list(
@@ -137,6 +148,102 @@ export class ChangesService {
         notified: await this.transition(tx, actor, change, action, { reason }),
       };
     });
+  }
+
+  async withdraw(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    changeNo: number,
+  ) {
+    return this.write(actor, quoteId, versionNo, async (tx, version) => {
+      const change = await this.findChange(tx, version.id, changeNo);
+      await this.requireStaff(tx, 'withdraw', actor, change);
+      return {
+        changeNo,
+        notified: await this.transition(tx, actor, change, 'withdraw', {}),
+      };
+    });
+  }
+
+  /**
+   * Sends the change to the customer. Billing's rounds are read between two transactions, never
+   * under the version lock; the second refuses when the version moved meanwhile (a claim began or
+   * ended: claim_started_at bumps updatedAt), so the rounds checked are the rounds that exist.
+   */
+  async send(
+    actor: Principal,
+    quoteId: string,
+    versionNo: number,
+    changeNo: number,
+  ) {
+    const db = this.tenantDb.for(actor.tenantId);
+    const seen = await db.$transaction(async (tx) => {
+      const version = await this.lockAccepted(tx, quoteId, versionNo);
+      const change = await this.findChange(tx, version.id, changeNo);
+      await this.requireStaff(tx, 'send', actor, change);
+      if (change.status !== 'ready_to_send')
+        throw new ConflictException('Already handled');
+      if (
+        version.claimStartedAt &&
+        Date.now() - version.claimStartedAt.getTime() < CLAIM_WINDOW_MS
+      )
+        throw new ConflictException(CLAIM_IN_FLIGHT);
+      const { matched, totals } = await this.checkLines(tx, version, change.id);
+      const held = await this.depositReceived(tx, version.id);
+      return {
+        versionId: version.id,
+        updatedAt: version.updatedAt,
+        matched,
+        totals,
+        held,
+      };
+    });
+    if (this.billing.enabled) {
+      const res = await this.billing.listClaims(actor.tenantId, seen.versionId);
+      if (!res.ok) {
+        if (res.kind === 'unavailable')
+          throw new ServiceUnavailableException(ASLEEP);
+        throw new InternalServerErrorException(
+          'Billing refused the claim list',
+        );
+      }
+      checkClaims(
+        res.value.claims,
+        seen.matched,
+        seen.totals.totalAfter,
+        seen.held,
+      );
+    }
+    let emailed = false;
+    const view = await this.write(
+      actor,
+      quoteId,
+      versionNo,
+      async (tx, version) => {
+        if (version.updatedAt.getTime() !== seen.updatedAt.getTime())
+          throw new ConflictException(CLAIM_IN_FLIGHT);
+        const change = await this.findChange(tx, version.id, changeNo);
+        const notified = await this.transition(tx, actor, change, 'send', {});
+        const quote = await tx.quote.findFirstOrThrow({
+          where: { id: version.quoteId },
+          select: { request: { select: { customerEmail: true } } },
+        });
+        if (quote.request.customerEmail) {
+          emailed = true;
+          await this.outbox.add(tx, {
+            tenantId: version.tenantId,
+            kind: 'contract_change_email',
+            versionId: version.id,
+            dedupeKey: `change-${change.id}`,
+            payload: { changeNo: String(changeNo), title: change.title },
+          });
+        }
+        return { changeNo, notified };
+      },
+    );
+    if (emailed) this.outbox.kick();
+    return view;
   }
 
   /**
@@ -312,10 +419,7 @@ export class ChangesService {
   }
 
   /** Deposit paid and not refunded (stage 9). */
-  private async depositReceived(
-    tx: TenantTx,
-    versionId: string,
-  ): Promise<bigint> {
+  async depositReceived(tx: TenantTx, versionId: string): Promise<bigint> {
     const paid = await tx.payment.findMany({
       where: { versionId, status: { in: PAID_STATUSES } },
       select: { amount: true, refundedAmount: true },

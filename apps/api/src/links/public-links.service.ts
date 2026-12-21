@@ -97,7 +97,7 @@ export class PublicLinksService {
     if (view.status !== 'accepted' || !this.billing.enabled) return null;
     const res = await this.billing.listClaims(link.tenantId, link.versionId);
     return res.ok
-      ? publicBilling(res.value, { total: BigInt(view.total) })
+      ? publicBilling(res.value, { contractTotal: BigInt(view.total) })
       : null;
   }
 

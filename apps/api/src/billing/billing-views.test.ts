@@ -59,7 +59,7 @@ describe('staffBillingView', () => {
   it('newest round first; before any claim the summary comes from the version', () => {
     const view = staffBillingView(
       { summary: null, claims: [] },
-      { total: 1_100_000n },
+      { contractTotal: 1_100_000n },
       'manager',
     );
     expect(view).toEqual({
@@ -77,7 +77,7 @@ describe('staffBillingView', () => {
     });
     const two = staffBillingView(
       { summary: null, claims: [claim(1, 'paid'), claim(2, 'issued')] },
-      { total: 1_100_000n },
+      { contractTotal: 1_100_000n },
       'manager',
     );
     expect(two.available && two.claims.map((c) => c.round)).toEqual([2, 1]);
@@ -92,7 +92,7 @@ describe('publicBilling', () => {
         summary: null,
         claims: [claim(1, 'paid'), claim(2, 'canceled'), claim(3, 'issued')],
       },
-      { total: 1_100_000n },
+      { contractTotal: 1_100_000n },
     );
     expect(view.summary).toEqual({
       contractTotal: 1_100_000,

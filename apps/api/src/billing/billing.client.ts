@@ -58,7 +58,8 @@ export type BillingCreateBody = {
   tenantId: string;
   versionId: string;
   actorId: string;
-  contract: { supply: number; vat: number; total: number };
+  /** revision: accepted contract changes so far (stage 11). */
+  contract: { supply: number; vat: number; total: number; revision?: number };
   depositHeld: number;
   trades: { stepId: string; name: string; amount: number; percent: number }[];
 };
