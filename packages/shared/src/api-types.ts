@@ -320,3 +320,54 @@ export type IntegrationKeyView<D = string> = {
 export type CreatedIntegrationKey<D = string> = IntegrationKeyView<D> & {
   key: string;
 };
+
+/** Stage 10 progress billing: what owners and managers may do with claims now. */
+export type BillingAction = 'create_claim' | 'mark_paid' | 'cancel_claim';
+
+/** One trade's part of a claim round. Won. */
+export type BillingLineView = {
+  stepId: string;
+  tradeName: string;
+  tradeAmount: number;
+  percent: number;
+  cumulativeSupply: number;
+  thisSupply: number;
+};
+
+export type BillingSummaryView = {
+  contractTotal: number;
+  claimedGross: number;
+  paidAmount: number;
+  remainingContract: number;
+  depositHeld: number;
+  remainingDeposit: number;
+};
+
+/** A claim round as staff see it. Won. */
+export type BillingClaimView<D = string> = {
+  id: string;
+  round: number;
+  status: 'issued' | 'paid' | 'canceled';
+  supply: number;
+  vat: number;
+  gross: number;
+  depositDeduction: number;
+  amountDue: number;
+  finalRound: boolean;
+  createdAt: D;
+  paidAt: D | null;
+  canceledAt: D | null;
+  cancelReason: string | null;
+  lines: BillingLineView[];
+  allowedActions: BillingAction[];
+};
+
+/** An accepted version's claims, newest first; `available: false` while billing does not answer. */
+export type BillingView<D = string> =
+  | {
+      available: true;
+      summary: BillingSummaryView;
+      claims: BillingClaimView<D>[];
+      allowedActions: BillingAction[];
+    }
+  | { available: false };
