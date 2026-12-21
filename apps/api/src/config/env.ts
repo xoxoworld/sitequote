@@ -116,6 +116,21 @@ const envSchema = z
       .min(100)
       .max(120_000)
       .default(30_000),
+    // The billing service (stage 10). Claims are on only when both are set.
+    BILLING_URL: z.preprocess(
+      blankIsUnset,
+      z
+        .string()
+        .regex(
+          /^https?:\/\/[^/]+$/,
+          'must be an http(s) URL without a trailing slash',
+        )
+        .optional(),
+    ),
+    BILLING_HMAC_SECRET: z.preprocess(
+      blankIsUnset,
+      z.string().min(32, 'must be at least 32 characters').optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
