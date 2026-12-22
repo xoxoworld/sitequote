@@ -103,6 +103,49 @@ describe('demo reset', () => {
     }
   });
 
+  it('the contract under way carries one accepted change, and its amounts add up', async () => {
+    await demo.resetIfDue(NOW);
+    const version = await prisma.quoteVersion.findFirstOrThrow({
+      where: {
+        tenantId: DEMO_TENANT_ID,
+        quote: { request: { customerName: '오세린' } },
+      },
+      include: {
+        steps: true,
+        changes: { include: { lines: true, events: true } },
+      },
+    });
+    expect(version.contractRevision).toBe(1);
+    const [change, ...others] = version.changes;
+    expect(others).toEqual([]);
+    expect(change).toMatchObject({ status: 'accepted', baseRevision: 0 });
+    expect(change!.decidedAt).not.toBeNull();
+    expect(change!.events).toHaveLength(4);
+    expect(change!.lines.map((l) => l.amount > 0n).sort()).toEqual([
+      false,
+      true,
+    ]);
+    expect(version.contractTotal).toBe(version.total + change!.totalDelta);
+    expect(version.contractSupply).toBe(
+      version.steps.reduce((sum, s) => sum + s.contractAmount, 0n),
+    );
+    for (const line of change!.lines) {
+      const step = version.steps.find((s) => s.name === line.name)!;
+      const before = step.contractAmount - line.amount;
+      // What progress had earned before the cut still fits the new amount.
+      expect(step.contractAmount).toBeGreaterThanOrEqual(
+        (before * BigInt(step.percent)) / 100n,
+      );
+    }
+
+    await demo.resetIfDue(TOMORROW);
+    expect(
+      await prisma.contractChange.count({
+        where: { tenantId: DEMO_TENANT_ID },
+      }),
+    ).toBe(1);
+  });
+
   it('a second run on the same day changes nothing', async () => {
     await demo.resetIfDue(NOW);
     const before = await quoteIds();

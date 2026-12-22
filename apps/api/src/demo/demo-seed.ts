@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { computeTotals } from '@sitequote/shared';
+import { changeTotals, computeTotals } from '@sitequote/shared';
+import { CHANGE_TRANSITIONS } from '../changes/change-state.js';
 import type { SnapshotData } from '../documents/snapshot.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { QuoteStatus } from '../generated/prisma/enums.js';
@@ -182,6 +183,22 @@ const UNDER_WAY: SeedStep[] = [
 ];
 const STEPS: (SeedStep[] | undefined)[] = [FINISHED, UNDER_WAY];
 const COMPLETED_DAYS_AGO = 5;
+/** The contract under way changed once (stage 11); each line names a trade of that quote. */
+const CHANGE = {
+  title: '타일 고급형 변경 · 가구 일부 제외',
+  daysAgo: 3,
+  lines: [
+    { name: '타일', description: '600×600 고급형으로 변경', amount: 648_000n },
+    { name: '가구', description: '상부장 일부 제외', amount: -400_000n },
+  ],
+  /** Hours after it was written. */
+  history: [
+    ['submit', 1],
+    ['approve', 3],
+    ['send', 4],
+    ['accept', 24],
+  ] as const,
+};
 
 export type DemoSeed = {
   requests: Prisma.QuoteRequestCreateManyInput[];
@@ -194,6 +211,9 @@ export type DemoSeed = {
     data: SnapshotData;
   })[];
   steps: Prisma.ProgressStepCreateManyInput[];
+  changes: Prisma.ContractChangeCreateManyInput[];
+  changeLines: Prisma.ContractChangeLineCreateManyInput[];
+  changeEvents: Prisma.ContractChangeEventCreateManyInput[];
   photos: DemoPhoto[];
   notifications: Prisma.NotificationCreateManyInput[];
   outbox: Prisma.OutboxMessageCreateManyInput[];
@@ -223,6 +243,9 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
     links: [],
     snapshots: [],
     steps: [],
+    changes: [],
+    changeLines: [],
+    changeEvents: [],
     photos: [],
     notifications: [],
     outbox: [],
@@ -413,6 +436,7 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
   }
 
   const version = (n: number) => seed.versions[n - 1]!.id;
+  addChange(seed, seed.versions[1]!, now);
   const when = (n: number, action: QuoteAction) =>
     seed.transitions.find(
       (t) => t.versionId === version(n) && t.action === action,
@@ -445,6 +469,69 @@ export function demoSeed(now: Date, linkSecret: string): DemoSeed {
     pendingVersionId: version(4),
     progressVersionId: version(2),
   };
+}
+
+/** The accepted change on the contract under way: its rows, and the steps and contract it moved. */
+function addChange(
+  seed: Pick<DemoSeed, 'steps' | 'changes' | 'changeLines' | 'changeEvents'>,
+  version: DemoSeed['versions'][number],
+  now: Date,
+): void {
+  const tenantId = DEMO_TENANT_ID;
+  const changeId = randomUUID();
+  const createdAt = new Date(now.getTime() - CHANGE.daysAgo * DAY);
+  const after = (hours: number) => new Date(createdAt.getTime() + hours * HOUR);
+  const decidedAt = after(CHANGE.history.at(-1)![1]);
+  const t = changeTotals(
+    {
+      supply: BigInt(version.contractSupply!),
+      vat: BigInt(version.contractVat!),
+      total: BigInt(version.contractTotal!),
+    },
+    CHANGE.lines,
+  );
+  seed.changes.push({
+    id: changeId,
+    tenantId,
+    versionId: version.id,
+    changeNo: 1,
+    status: 'accepted',
+    title: CHANGE.title,
+    authorId: DEMO_USER_IDS.estimator,
+    baseRevision: 0,
+    supplyDelta: t.supplyDelta,
+    vatDelta: t.vatDelta,
+    totalDelta: t.totalDelta,
+    decidedAt,
+    createdAt,
+  });
+  for (const [position, line] of CHANGE.lines.entries()) {
+    seed.changeLines.push({ tenantId, changeId, position, ...line });
+    const step = seed.steps.find(
+      (s) => s.versionId === version.id && s.name === line.name,
+    )!;
+    step.contractAmount = BigInt(step.contractAmount!) + line.amount;
+    step.amountChangedAt = decidedAt;
+  }
+  for (const [action, hours] of CHANGE.history)
+    seed.changeEvents.push({
+      tenantId,
+      changeId,
+      actorId:
+        action === 'accept'
+          ? null
+          : action === 'submit'
+            ? DEMO_USER_IDS.estimator
+            : DEMO_USER_IDS.manager,
+      action,
+      fromStatus: CHANGE_TRANSITIONS[action].from,
+      toStatus: CHANGE_TRANSITIONS[action].to,
+      createdAt: after(hours),
+    });
+  version.contractSupply = t.supplyAfter;
+  version.contractVat = t.vatAfter;
+  version.contractTotal = t.totalAfter;
+  version.contractRevision = 1;
 }
 
 /**
