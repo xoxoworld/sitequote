@@ -56,7 +56,10 @@ export function stepPatch(
   if (form.status !== was.status) patch.status = form.status;
   if (
     form.status === "in_progress" &&
-    (form.status !== was.status || form.percent !== was.percent)
+    (form.status !== was.status ||
+      form.percent !== was.percent ||
+      // Saving the same percent answers "the amount changed" (stage 11).
+      step.amountChanged)
   ) {
     const percent = Number(form.percent);
     if (

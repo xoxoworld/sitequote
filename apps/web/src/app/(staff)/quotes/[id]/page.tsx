@@ -1,7 +1,8 @@
-import type { QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
+import type { ContractChangesView, QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BillingSection } from "@/components/billing/BillingSection";
+import { ContractChanges } from "@/components/changes/ContractChanges";
 import { DepositStaffPanel } from "@/components/DepositStaffPanel";
 import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
@@ -35,6 +36,10 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
   const asked = Number(typeof v === "string" ? v : NaN);
   const versionNo = quote.versions.some((x) => x.versionNo === asked) ? asked : (live ?? latest).versionNo;
   const version = await apiOrRedirect<VersionView>("GET", `/quotes/${id}/versions/${versionNo}`);
+  const changes =
+    version.status === "accepted"
+      ? await apiOrRedirect<ContractChangesView>("GET", `/quotes/${id}/versions/${versionNo}/changes`)
+      : null;
 
   return (
     <>
@@ -123,12 +128,18 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
         />
       )}
 
+      {changes && <ContractChanges quoteId={id} versionNo={versionNo} view={changes} />}
+
       {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
 
       {version.status === "accepted" && (
         // Billing may be asleep (up to 5 s): the rest of the quote does not wait for it.
         <Suspense fallback={null}>
-          <BillingSection quoteId={id} versionNo={versionNo} />
+          <BillingSection
+            quoteId={id}
+            versionNo={versionNo}
+            changeWithCustomer={!!changes?.changes.some((c) => c.status === "sent")}
+          />
         </Suspense>
       )}
 

@@ -76,6 +76,11 @@ export async function ProgressSection({
                 · 사진 {step.photos.length}장
               </p>
               <Meter value={step.percent} label={`${step.name} 진행률`} />
+              {step.amountChanged && (
+                <p className={styles.amountChanged}>
+                  금액이 바뀌었습니다. 진행률을 확인해 주세요.
+                </p>
+              )}
               {step.memo && <p className={styles.memo}>메모: {step.memo}</p>}
               <StepEditor
                 key={step.updatedAt}

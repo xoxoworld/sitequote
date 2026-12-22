@@ -217,3 +217,9 @@
 .step > button {
   justify-self: start;
 }
+
+.amountChanged {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--status-in_review);
+}
