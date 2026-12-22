@@ -1,5 +1,13 @@
 import { DECLINE_REASONS, type DeclineReason } from '@sitequote/shared';
-import { IsIn, IsString, Length, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  Length,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
 export class RequestChangesDto {
   /** What the customer wants changed. */
@@ -17,4 +25,15 @@ export class DeclineDto {
   @IsString()
   @Length(1, 500)
   detail?: string;
+}
+
+export class DeclineChangeDto {
+  /** Why the customer declines the contract change, in their own words. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
 }

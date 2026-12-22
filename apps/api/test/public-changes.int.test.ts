@@ -24,22 +24,36 @@ describe('customer decisions on a contract change', () => {
   const base = (q: Company) => `/v1/quotes/${q.quoteId}/versions/1/changes`;
   const link = (q: Company, path = '') => `/v1/public/links/${q.token}${path}`;
   const staff = (q: Company, action: string, token = q.manager.accessToken) =>
-    request(server).post(`${base(q)}/1/${action}`).set(bearer(token)).send({});
+    request(server)
+      .post(`${base(q)}/1/${action}`)
+      .set(bearer(token))
+      .send({});
   const sendChange = async (q: Company, lines: object[] = LINES) => {
-    await request(server).post(base(q)).set(bearer(q.estimator.accessToken)).send({ title: '욕실 변경', lines }).expect(201);
+    await request(server)
+      .post(base(q))
+      .set(bearer(q.estimator.accessToken))
+      .send({ title: '욕실 변경', lines })
+      .expect(201);
     await staff(q, 'submit', q.estimator.accessToken).expect(201);
     await staff(q, 'approve').expect(201);
     await staff(q, 'send').expect(201);
   };
   const steps = (q: Company) =>
-    prisma.progressStep.findMany({ where: { version: { quoteId: q.quoteId } }, orderBy: { position: 'asc' } });
-  const version = (q: Company) => prisma.quoteVersion.findFirstOrThrow({ where: { quoteId: q.quoteId } });
-  const accept = (q: Company) => request(server).post(link(q, '/changes/1/accept'));
+    prisma.progressStep.findMany({
+      where: { version: { quoteId: q.quoteId } },
+      orderBy: { position: 'asc' },
+    });
+  const version = (q: Company) =>
+    prisma.quoteVersion.findFirstOrThrow({ where: { quoteId: q.quoteId } });
+  const accept = (q: Company) =>
+    request(server).post(link(q, '/changes/1/accept'));
 
   beforeAll(async () => {
     ({ app, restoreEnv } = await createTestApp({ SIGNUP_ENABLED: 'true' }));
     server = app.getHttpServer();
-    prisma = app.get((await import('../src/prisma/prisma.service.js')).PrismaService);
+    prisma = app.get(
+      (await import('../src/prisma/prisma.service.js')).PrismaService,
+    );
   });
   afterAll(async () => {
     await app.close();
@@ -74,7 +88,13 @@ describe('customer decisions on a contract change', () => {
       },
     });
     const raw = JSON.stringify(res.body.contract);
-    for (const key of ['authorName', 'events', 'allowedActions', 'declineReason']) expect(raw).not.toContain(key);
+    for (const key of [
+      'authorName',
+      'events',
+      'allowedActions',
+      'declineReason',
+    ])
+      expect(raw).not.toContain(key);
   });
 
   it('accept: steps, contract and revision change together; audited and notified', async () => {
@@ -87,22 +107,35 @@ describe('customer decisions on a contract change', () => {
       accepted: [{ changeNo: 1, title: '욕실 변경', totalDelta: 550_000 }],
     });
     const s = await steps(q);
-    expect(s.map((x) => [x.name, x.contractAmount, x.status, x.percent])).toEqual([
+    expect(
+      s.map((x) => [x.name, x.contractAmount, x.status, x.percent]),
+    ).toEqual([
       ['철거', 1_200_000n, 'pending', 0],
       ['타일', 862_500n, 'pending', 0],
       ['전기', 200_000n, 'pending', 0],
     ]);
     const v = await version(q);
-    expect([v.contractSupply, v.contractVat, v.contractTotal, v.contractRevision]).toEqual([
-      2_262_500n,
-      226_250n,
-      2_488_750n,
-      1,
-    ]);
-    expect(s.reduce((sum, x) => sum + x.contractAmount, 0n)).toBe(v.contractSupply);
-    expect(await prisma.auditLog.count({ where: { action: 'contract_change.accepted' } })).toBe(1);
-    const told = await prisma.notification.findMany({ where: { kind: 'change_accepted' }, select: { recipientId: true } });
-    expect(told.map((n) => n.recipientId).sort()).toEqual([q.owner.id, q.manager.id, q.estimator.id].sort());
+    expect([
+      v.contractSupply,
+      v.contractVat,
+      v.contractTotal,
+      v.contractRevision,
+    ]).toEqual([2_262_500n, 226_250n, 2_488_750n, 1]);
+    expect(s.reduce((sum, x) => sum + x.contractAmount, 0n)).toBe(
+      v.contractSupply,
+    );
+    expect(
+      await prisma.auditLog.count({
+        where: { action: 'contract_change.accepted' },
+      }),
+    ).toBe(1);
+    const told = await prisma.notification.findMany({
+      where: { kind: 'change_accepted' },
+      select: { recipientId: true },
+    });
+    expect(told.map((n) => n.recipientId).sort()).toEqual(
+      [q.owner.id, q.manager.id, q.estimator.id].sort(),
+    );
     const change = await prisma.contractChange.findFirstOrThrow();
     expect(change.status).toBe('accepted');
     expect(change.decidedAt).not.toBeNull();
@@ -116,51 +149,93 @@ describe('customer decisions on a contract change', () => {
     await accept(q).expect(200);
     expect((await version(q)).contractRevision).toBe(1);
     expect(await steps(q)).toHaveLength(3);
-    expect(await prisma.auditLog.count({ where: { action: 'contract_change.accepted' } })).toBe(1);
+    expect(
+      await prisma.auditLog.count({
+        where: { action: 'contract_change.accepted' },
+      }),
+    ).toBe(1);
   });
 
   it('a stale base revision is 409 and changes nothing', async () => {
     const q = await acceptedQuote(server);
     await sendChange(q);
     const v = await version(q);
-    await prisma.quoteVersion.update({ where: { id: v.id }, data: { contractRevision: 3 } });
+    await prisma.quoteVersion.update({
+      where: { id: v.id },
+      data: { contractRevision: 3 },
+    });
     const res = await accept(q).expect(409);
-    expect(res.body.message).toBe('계약이 그사이 바뀌었습니다. 새 변경 견적을 만들어 주세요.');
-    expect((await steps(q)).map((s) => s.contractAmount)).toEqual([1_200_000n, 562_500n]);
-    expect((await prisma.contractChange.findFirstOrThrow()).status).toBe('sent');
+    expect(res.body.message).toBe(
+      '계약이 그사이 바뀌었습니다. 새 변경 견적을 만들어 주세요.',
+    );
+    expect((await steps(q)).map((s) => s.contractAmount)).toEqual([
+      1_200_000n,
+      562_500n,
+    ]);
+    expect((await prisma.contractChange.findFirstOrThrow()).status).toBe(
+      'sent',
+    );
   });
 
   it('decline with a reason: contract unchanged, notified; accept afterwards is 409', async () => {
     const q = await acceptedQuote(server);
     await sendChange(q);
-    const res = await request(server).post(link(q, '/changes/1/decline')).send({ reason: '예산 초과' }).expect(200);
+    const res = await request(server)
+      .post(link(q, '/changes/1/decline'))
+      .send({ reason: '예산 초과' })
+      .expect(200);
     expect(res.body.contract.pending).toBeNull();
     expect((await version(q)).contractRevision).toBe(0);
     const change = await prisma.contractChange.findFirstOrThrow();
-    expect([change.status, change.declineReason]).toEqual(['declined', '예산 초과']);
-    expect(await prisma.notification.count({ where: { kind: 'change_declined' } })).toBe(3);
-    expect(await prisma.auditLog.count({ where: { action: 'contract_change.declined' } })).toBe(1);
+    expect([change.status, change.declineReason]).toEqual([
+      'declined',
+      '예산 초과',
+    ]);
+    expect(
+      await prisma.notification.count({ where: { kind: 'change_declined' } }),
+    ).toBe(3);
+    expect(
+      await prisma.auditLog.count({
+        where: { action: 'contract_change.declined' },
+      }),
+    ).toBe(1);
     await accept(q).expect(409);
-    await request(server).post(link(q, '/changes/1/decline')).send({}).expect(200);
+    await request(server)
+      .post(link(q, '/changes/1/decline'))
+      .send({})
+      .expect(200);
   });
 
   it('only a sent change can be decided; a draft is 404', async () => {
     const q = await acceptedQuote(server);
-    await request(server).post(base(q)).set(bearer(q.estimator.accessToken)).send({ title: 'x', lines: LINES }).expect(201);
+    await request(server)
+      .post(base(q))
+      .set(bearer(q.estimator.accessToken))
+      .send({ title: 'x', lines: LINES })
+      .expect(201);
     await accept(q).expect(404);
-    expect((await request(server).get(link(q)).expect(200)).body.contract.pending).toBeNull();
+    expect(
+      (await request(server).get(link(q)).expect(200)).body.contract.pending,
+    ).toBeNull();
     await staff(q, 'submit', q.estimator.accessToken).expect(201);
     await staff(q, 'approve').expect(201);
     await staff(q, 'send').expect(201);
     await staff(q, 'withdraw').expect(201);
-    expect((await request(server).get(link(q)).expect(200)).body.contract.pending).toBeNull();
+    expect(
+      (await request(server).get(link(q)).expect(200)).body.contract.pending,
+    ).toBeNull();
     await accept(q).expect(409);
   });
 
   it('a link to a version that is not accepted has no contract', async () => {
     const q = await sentQuote(server);
-    expect((await request(server).get(`/v1/public/links/${q.token}`).expect(200)).body.contract).toBeNull();
-    await request(server).post(`/v1/public/links/${q.token}/changes/1/accept`).expect(404);
+    expect(
+      (await request(server).get(`/v1/public/links/${q.token}`).expect(200))
+        .body.contract,
+    ).toBeNull();
+    await request(server)
+      .post(`/v1/public/links/${q.token}/changes/1/accept`)
+      .expect(404);
   });
 
   it('only in-progress steps whose amount moved show the notice, until their percent is saved', async () => {
@@ -178,8 +253,12 @@ describe('customer decisions on a contract change', () => {
     await sendChange(q);
     await accept(q).expect(200);
     const progress = async () =>
-      (await request(server).get(`/v1/quotes/${q.quoteId}/progress`).set(bearer(q.manager.accessToken)).expect(200)).body
-        .steps as { name: string; amountChanged: boolean }[];
+      (
+        await request(server)
+          .get(`/v1/quotes/${q.quoteId}/progress`)
+          .set(bearer(q.manager.accessToken))
+          .expect(200)
+      ).body.steps as { name: string; amountChanged: boolean }[];
     expect((await progress()).map((s) => [s.name, s.amountChanged])).toEqual([
       ['철거', false],
       ['타일', true],
@@ -190,13 +269,19 @@ describe('customer decisions on a contract change', () => {
       .set(bearer(q.estimator.accessToken))
       .send({ status: 'in_progress', percent: 40 })
       .expect(200);
-    expect((await progress()).find((s) => s.name === '타일')!.amountChanged).toBe(false);
+    expect(
+      (await progress()).find((s) => s.name === '타일')!.amountChanged,
+    ).toBe(false);
   });
 
   it('a new trade reopens a finished job', async () => {
     const q = await acceptedQuote(server);
     for (const s of await steps(q))
-      await request(server).patch(`/v1/progress/steps/${s.id}`).set(bearer(q.estimator.accessToken)).send({ status: 'done' }).expect(200);
+      await request(server)
+        .patch(`/v1/progress/steps/${s.id}`)
+        .set(bearer(q.estimator.accessToken))
+        .send({ status: 'done' })
+        .expect(200);
     expect((await version(q)).progressCompletedAt).not.toBeNull();
     await sendChange(q);
     await accept(q).expect(200);

@@ -275,7 +275,9 @@ export class ChangesService {
       });
       const change = await this.findChange(tx, versionId, changeNo);
       if (change.status === CHANGE_TRANSITIONS[action].to) return null;
-      if (!['sent', 'accepted', 'declined', 'withdrawn'].includes(change.status))
+      if (
+        !['sent', 'accepted', 'declined', 'withdrawn'].includes(change.status)
+      )
         throw new NotFoundException();
       if (change.status !== 'sent')
         throw new ConflictException('Already handled');

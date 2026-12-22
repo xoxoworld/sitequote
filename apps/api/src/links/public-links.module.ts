@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ChangesModule } from '../changes/changes.module.js';
 import { DocumentsModule } from '../documents/documents.module.js';
 import { ProgressModule } from '../progress/progress.module.js';
 import { TossModule } from '../payments/toss.module.js';
@@ -16,6 +17,7 @@ import { PublicLinksService } from './public-links.service.js';
     ProgressModule,
     TossModule,
     BillingClientModule,
+    ChangesModule,
   ],
   controllers: [PublicLinksController],
   providers: [PublicLinksService],
