@@ -141,6 +141,34 @@ describe('customer decisions on a contract change', () => {
     expect(change.decidedAt).not.toBeNull();
   });
 
+  it('accepting the quote sets the contract, whatever an older server left there', async () => {
+    const q = await sentQuote(server);
+    await prisma.quoteVersion.updateMany({
+      data: { contractSupply: 0n, contractVat: 0n, contractTotal: 0n },
+    });
+    await request(server)
+      .post(`/v1/public/links/${q.token}/accept`)
+      .expect(200);
+    const v = await prisma.quoteVersion.findFirstOrThrow();
+    expect([v.contractSupply, v.contractVat, v.contractTotal]).toEqual([
+      v.subtotal,
+      v.vat,
+      v.total,
+    ]);
+    expect(v.contractTotal).toBe(1_938_750n);
+  });
+
+  it('the quote list shows the current contract total', async () => {
+    const q = await acceptedQuote(server);
+    await sendChange(q);
+    await accept(q).expect(200);
+    const list = await request(server)
+      .get('/v1/quotes')
+      .set(bearer(q.manager.accessToken))
+      .expect(200);
+    expect(list.body.items[0].progress.total).toBe(2_488_750);
+  });
+
   it('accept twice applies once', async () => {
     const q = await acceptedQuote(server);
     await sendChange(q);

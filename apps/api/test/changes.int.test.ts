@@ -72,7 +72,7 @@ describe('contract changes', () => {
       supplyAfter: 2_262_500,
       vatAfter: 226_250,
       totalAfter: 2_488_750,
-      allowedActions: ['save', 'submit'],
+      allowedActions: ['save', 'submit', 'withdraw'],
       lines: [
         { name: '타일', description: '고급형으로', amount: 300_000 },
         { name: '전기', description: null, amount: 200_000 },
@@ -152,7 +152,7 @@ describe('contract changes', () => {
     ).expect(201);
     expect(approved.body).toMatchObject({
       status: 'ready_to_send',
-      allowedActions: ['send'],
+      allowedActions: ['send', 'withdraw'],
     });
     expect(await notices('change_approved')).toEqual([
       { recipientId: q.estimator.id },

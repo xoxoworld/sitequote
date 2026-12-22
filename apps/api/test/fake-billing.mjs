@@ -122,8 +122,6 @@ export async function startFakeBilling(secret) {
       const byStep = new Map(trades.map((t) => [t.stepId, t.amount]));
       const below =
         amounts.supply < sum('supply') ||
-        amounts.total - sum('supply') - sum('vat') <
-          depositHeld - sum('depositDeduction') ||
         [...lastLines].some(
           ([step, cum]) => cum > 0 && (byStep.get(step) ?? 0) < cum,
         );

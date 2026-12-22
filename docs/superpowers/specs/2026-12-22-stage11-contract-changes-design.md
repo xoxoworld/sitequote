@@ -81,7 +81,7 @@ billing의 계약 금액은 청구를 계산할 때만 쓰이므로, 청구 요�
 ### `contract_changes` — 변경 견적
 
 - `id`, `tenant_id`, `version_id`, `change_no`(판 안에서 1부터), `status`, `title`(1~100자, 예: "욕실 타일 고급형으로 변경"), `author_id`, 시각들.
-- 상태: `draft → in_review → ready_to_send → sent → accepted | declined`, 그리고 `in_review → draft`(반려, 사유), `sent → withdrawn`(직원 회수). `withdrawn` · `declined` · `accepted`는 끝 상태. 전이는 견적서처럼 표 하나 + "지금 상태가 X일 때만" 조건부 갱신.
+- 상태: `draft → in_review → ready_to_send → sent → accepted | declined`, 그리고 `in_review → draft`(반려, 사유), `draft | in_review | ready_to_send | sent → withdrawn`(보내기 전에는 버리기, 보낸 뒤에는 회수. 대표 · 매니저, `draft`는 작성자도. 발송이 거절된 변경이 다음 변경을 막지 않게 한다). `sent`인 동안 공정 이름 변경은 409. `withdrawn` · `declined` · `accepted`는 끝 상태. 전이는 견적서처럼 표 하나 + "지금 상태가 X일 때만" 조건부 갱신.
 - 진행 중인 변경(`draft`, `in_review`, `ready_to_send`, `sent`)은 판마다 하나: 부분 유일 인덱스.
 - 금액 칸: `supply_delta`, `vat_delta`, `total_delta`(부호 있음), `base_revision`(작성 기준 차수). 금액은 저장할 때마다 서버가 다시 계산한다.
 - 고객 결정 기록: `decided_at`, `decline_reason`(거절 사유, 선택, 200자).

@@ -15,6 +15,7 @@ import type {
 import { AuditService } from '../audit/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { QuoteVersion } from '../generated/prisma/client.js';
+import type { ChangeStatus } from '../generated/prisma/enums.js';
 import { BillingClient } from '../billing/billing.client.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { OutboxService } from '../outbox/outbox.service.js';
@@ -39,6 +40,7 @@ export const CLAIM_IN_FLIGHT =
   '청구를 만드는 중입니다. 잠시 뒤 다시 보내 주세요.';
 export const STALE_BASE =
   '계약이 그사이 바뀌었습니다. 새 변경 견적을 만들어 주세요.';
+const STEPS_MOVED = '공정이 그사이 바뀌었습니다. 다시 보내 주세요.';
 const ASLEEP = '청구 서비스를 깨우는 중입니다. 잠시 뒤 다시 시도해 주세요.';
 /** A claim is with billing for 25 s at most; an older mark is a claim that never finished. */
 const CLAIM_WINDOW_MS = 30_000;
@@ -56,7 +58,7 @@ type Change = {
   id: string;
   tenantId: string;
   versionId: string;
-  status: string;
+  status: ChangeStatus;
   authorId: string;
 };
 
@@ -231,6 +233,13 @@ export class ChangesService {
         if (version.updatedAt.getTime() !== seen.updatedAt.getTime())
           throw new ConflictException(CLAIM_IN_FLIGHT);
         const change = await this.findChange(tx, version.id, changeNo);
+        // A rename does not move the version: the lines must still land on the steps just checked.
+        const { matched } = await this.checkLines(tx, version, change.id);
+        const same = matched.every((m, i) => {
+          const was = seen.matched[i];
+          return m.stepId === was?.stepId && m.amountAfter === was.amountAfter;
+        });
+        if (!same) throw new ConflictException(STEPS_MOVED);
         const notified = await this.transition(tx, actor, change, 'send', {});
         const quote = await tx.quote.findFirstOrThrow({
           where: { id: version.quoteId },
@@ -406,9 +415,11 @@ export class ChangesService {
     extra: { reason?: string; clientIp?: string; userAgent?: string },
   ): Promise<string[]> {
     const t = CHANGE_TRANSITIONS[action];
+    if (!t.from.includes(change.status))
+      throw new ConflictException('Already handled');
     const decided = action === 'accept' || action === 'decline';
     const { count } = await tx.contractChange.updateMany({
-      where: { id: change.id, status: t.from },
+      where: { id: change.id, status: change.status },
       data: {
         status: t.to,
         ...(decided && { decidedAt: new Date() }),
@@ -422,7 +433,7 @@ export class ChangesService {
         changeId: change.id,
         actorId: actor.id,
         action,
-        fromStatus: t.from,
+        fromStatus: change.status,
         toStatus: t.to,
         reason: extra.reason ?? null,
         clientIp: extra.clientIp ?? null,

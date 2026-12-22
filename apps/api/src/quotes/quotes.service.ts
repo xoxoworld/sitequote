@@ -152,6 +152,7 @@ export class QuotesService {
             versionNo: true,
             status: true,
             total: true,
+            contractTotal: true,
             progressCompletedAt: true,
             steps: { select: { percent: true } },
           },
@@ -177,7 +178,7 @@ export class QuotesService {
           progress: accepted
             ? {
                 versionNo: accepted.versionNo,
-                total: won(accepted.total),
+                total: won(accepted.contractTotal),
                 overall: overallPercent(accepted.steps.map((s) => s.percent)),
                 completed: accepted.progressCompletedAt !== null,
               }

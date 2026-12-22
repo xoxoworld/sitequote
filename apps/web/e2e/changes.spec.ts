@@ -79,6 +79,11 @@ test("a rejected change goes back to its author with the reason", async ({ brows
   const mine = author.page.locator('[data-change="1"]');
   await expect(mine).toContainText("단가 확인 필요");
   await expect(mine.getByLabel("1행 금액")).toHaveValue("100,000");
+  // The author may drop it, which makes room for another.
+  await mine.getByRole("button", { name: "변경 1 버리기" }).click();
+  await mine.getByRole("button", { name: "버리기", exact: true }).click();
+  await expect(mine).toContainText("회수됨");
+  await expect(author.page.getByRole("button", { name: "변경 견적 만들기" })).toBeVisible();
   await author.close();
 });
 

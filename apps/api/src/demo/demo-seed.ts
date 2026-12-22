@@ -524,7 +524,7 @@ function addChange(
             ? DEMO_USER_IDS.estimator
             : DEMO_USER_IDS.manager,
       action,
-      fromStatus: CHANGE_TRANSITIONS[action].from,
+      fromStatus: CHANGE_TRANSITIONS[action].from[0]!,
       toStatus: CHANGE_TRANSITIONS[action].to,
       createdAt: after(hours),
     });

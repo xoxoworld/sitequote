@@ -57,7 +57,13 @@ export function ContractChanges({
                   {c.status === "sent" && (
                     <p className="muted">고객이 받은 견적서 링크에서 승인하거나 거절할 수 있습니다.</p>
                   )}
-                  <ChangeActions quoteId={quoteId} versionNo={versionNo} changeNo={c.changeNo} allowed={c.allowedActions} />
+                  <ChangeActions
+                    quoteId={quoteId}
+                    versionNo={versionNo}
+                    changeNo={c.changeNo}
+                    status={c.status}
+                    allowed={c.allowedActions}
+                  />
                 </UnsavedChangesProvider>
               </li>
             );

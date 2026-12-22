@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChangeAction } from "@sitequote/shared";
+import type { ChangeAction, ChangeStatus } from "@sitequote/shared";
 import { useState, useTransition } from "react";
 import { moveChange, type ChangeMove } from "@/app/(staff)/quotes/[id]/change-actions";
 import { useUnsavedChanges } from "@/components/UnsavedChanges";
@@ -11,11 +11,18 @@ const CONFIRM = {
     text: "고객이 받은 견적서 링크에 이 변경이 보입니다. 고객이 결정할 때까지 새 기성 청구는 만들 수 없습니다.",
     button: "발송하기",
   },
+  discard: { text: "이 변경 견적을 버립니다. 되살릴 수 없고, 필요하면 새로 만들 수 있습니다.", button: "버리기" },
   withdraw: { text: "회수하면 고객이 더는 승인할 수 없습니다. 다시 보내려면 새 변경 견적을 만들어야 합니다.", button: "회수하기" },
 } as const;
 
 /** Exactly the buttons the API allows this person on this change. */
-export function ChangeActions(props: { quoteId: string; versionNo: number; changeNo: number; allowed: ChangeAction[] }) {
+export function ChangeActions(props: {
+  quoteId: string;
+  versionNo: number;
+  changeNo: number;
+  status: ChangeStatus;
+  allowed: ChangeAction[];
+}) {
   const [open, setOpen] = useState<"reject" | "send" | "withdraw" | null>(null);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -23,6 +30,10 @@ export function ChangeActions(props: { quoteId: string; versionNo: number; chang
   const { unsaved } = useUnsavedChanges();
   const can = (a: ChangeAction) => props.allowed.includes(a);
   const label = (text: string) => `변경 ${props.changeNo} ${text}`;
+
+  // Before it is sent, withdrawing only drops it: the customer has seen nothing.
+  const withdrawal = props.status === "sent" ? "회수" : "버리기";
+  const confirm = CONFIRM[open === "send" ? "send" : props.status === "sent" ? "withdraw" : "discard"];
 
   const move = (action: ChangeMove) =>
     startTransition(async () => {
@@ -67,8 +78,8 @@ export function ChangeActions(props: { quoteId: string; versionNo: number; chang
           {cancel}
         </form>
       ) : (open === "send" || open === "withdraw") && can(open) ? (
-        <div role="group" aria-label={label(open === "send" ? "발송 확인" : "회수 확인")}>
-          <p>{CONFIRM[open].text}</p>
+        <div role="group" aria-label={label(open === "send" ? "발송 확인" : `${withdrawal} 확인`)}>
+          <p>{confirm.text}</p>
           <div className={styles.actions}>
             <button
               type="button"
@@ -77,7 +88,7 @@ export function ChangeActions(props: { quoteId: string; versionNo: number; chang
               onClick={() => move(open)}
               autoFocus
             >
-              {CONFIRM[open].button}
+              {confirm.button}
             </button>
             {cancel}
           </div>
@@ -105,8 +116,8 @@ export function ChangeActions(props: { quoteId: string; versionNo: number; chang
             </button>
           )}
           {can("withdraw") && (
-            <button type="button" className="button-danger" aria-label={label("회수")} disabled={pending} onClick={() => ask("withdraw")}>
-              회수
+            <button type="button" className="button-danger" aria-label={label(withdrawal)} disabled={pending} onClick={() => ask("withdraw")}>
+              {withdrawal}
             </button>
           )}
         </div>

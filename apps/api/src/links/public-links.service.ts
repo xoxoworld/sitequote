@@ -137,6 +137,16 @@ export class PublicLinksService {
           },
         );
         if (action === 'accept') {
+          // The contract starts as the quote. Written again here so a version an older server saved
+          // during a deploy (without contract_*) cannot become a contract of 0 won.
+          await tx.quoteVersion.update({
+            where: { id: version.id },
+            data: {
+              contractSupply: version.subtotal,
+              contractVat: version.vat,
+              contractTotal: version.total,
+            },
+          });
           await this.snapshot(tx, link);
           await this.steps.createForAcceptance(
             tx,

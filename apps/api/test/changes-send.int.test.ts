@@ -141,9 +141,92 @@ describe('sending a contract change', () => {
     expect(res.body.message).toBe(
       '변경 후 공종 금액이 이미 청구한 금액보다 작습니다.',
     );
-    expect((await act(q, 'send').expect(409)).body.message).toBe(
-      res.body.message,
+    // Not a dead end: a manager drops it and a smaller cut goes through.
+    await act(q, 'withdraw').expect(201);
+    await request(b.server)
+      .post(base(q))
+      .set(bearer(q.estimator.accessToken))
+      .send({ title: '다시', lines: [{ name: '골조', amount: -100_000 }] })
+      .expect(201);
+    await act(q, 'submit', 2, q.estimator.accessToken).expect(201);
+    await act(q, 'approve', 2).expect(201);
+    await act(q, 'send', 2).expect(201);
+  });
+
+  it('no step is renamed while the customer decides; other edits go on', async () => {
+    const q = await acceptedQuote(b.server, { items: ITEMS });
+    await ready(q, [{ name: '골조', amount: -100_000 }]);
+    await act(q, 'send').expect(201);
+    const frame = (await steps(q))[1]!;
+    const patch = (body: object) =>
+      request(b.server)
+        .patch(`/v1/progress/steps/${frame.id}`)
+        .set(bearer(q.manager.accessToken))
+        .send(body);
+    const res = await patch({ name: '골조 공사' }).expect(409);
+    expect(res.body.message).toBe(
+      '고객이 변경 견적을 검토하는 동안에는 공정 이름을 바꿀 수 없습니다.',
     );
+    await patch({ name: '골조', memo: '메모' }).expect(200);
+    await act(q, 'withdraw').expect(201);
+    await patch({ name: '골조 공사' }).expect(200);
+  });
+
+  it('a step renamed while send reads billing stops the send', async () => {
+    const q = await acceptedQuote(b.server, { items: ITEMS });
+    await ready(q, [{ name: '골조', amount: 100_000 }]);
+    const frame = (await steps(q))[1]!;
+    const client = b.app.get(
+      (await import('../src/billing/billing.client.js')).BillingClient,
+    );
+    const real = client.listClaims.bind(client);
+    const spy = vi
+      .spyOn(client, 'listClaims')
+      .mockImplementationOnce(async (...args) => {
+        await b.prisma.progressStep.update({
+          where: { id: frame.id },
+          data: { name: '골조 공사' },
+        });
+        return real(...args);
+      });
+    const res = await act(q, 'send').expect(409);
+    spy.mockRestore();
+    expect(res.body.message).toBe(
+      '공정이 그사이 바뀌었습니다. 다시 보내 주세요.',
+    );
+  });
+
+  it('a deposit paid after the change was sent does not block later claims', async () => {
+    const q = await acceptedQuote(b.server, { items: ITEMS });
+    await claimOnce(q);
+    // Claimed 748,000 gross of 1,100,000; the cut leaves 22,000, less than the deposit paid below.
+    await ready(q, [{ name: '골조', amount: -300_000 }]);
+    await act(q, 'send').expect(201);
+    const v = await version(q);
+    await b.prisma.$executeRawUnsafe(
+      `INSERT INTO payments (id, tenant_id, version_id, order_id, order_name, amount, status, refunded_amount, updated_at)
+       VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'o-1', 'n', 110000, 'done', 0, now())`,
+      v.tenantId,
+      v.id,
+    );
+    await request(b.server)
+      .post(`/v1/public/links/${q.token}/changes/1/accept`)
+      .expect(200);
+    await request(b.server)
+      .patch(`/v1/progress/steps/${(await steps(q))[1]!.id}`)
+      .set(bearer(q.estimator.accessToken))
+      .send({ status: 'done' })
+      .expect(200);
+    const claim = await request(b.server)
+      .post(`/v1/quotes/${q.quoteId}/versions/1/billing/claims`)
+      .set(bearer(q.manager.accessToken))
+      .set('idempotency-key', randomUUID())
+      .expect(201);
+    expect(claim.body).toMatchObject({
+      gross: 22_000,
+      depositDeduction: 22_000,
+      amountDue: 0,
+    });
   });
 
   it('a cut leaving less of the contract than the deposit still to deduct is 409', async () => {
