@@ -18,9 +18,12 @@ import styles from "./billing.module.css";
 export async function BillingSection({
   quoteId,
   versionNo,
+  changeWithCustomer,
 }: {
   quoteId: string;
   versionNo: number;
+  /** The customer is deciding on a contract change: no new round until then (stage 11). */
+  changeWithCustomer: boolean;
 }) {
   const result = await api<BillingView>(
     "GET",
@@ -35,6 +38,9 @@ export async function BillingSection({
         <h2 id="billing-heading">기성 청구</h2>
         {view.available && view.allowedActions.includes("create_claim") && (
           <CreateClaimButton quoteId={quoteId} versionNo={versionNo} />
+        )}
+        {view.available && changeWithCustomer && (
+          <p className="muted">고객이 검토 중인 변경 견적이 있습니다. 결정된 뒤에 청구할 수 있습니다.</p>
         )}
       </div>
       {!view.available ? (

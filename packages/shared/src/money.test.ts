@@ -1,4 +1,4 @@
-import { computeTotals, lineAmount, MoneyError } from "./money.js";
+import { changeTotals, computeTotals, lineAmount, MoneyError } from "./money.js";
 
 describe("money", () => {
   it("1.5 × 333 rounds half-up to 500", () => {
@@ -72,5 +72,27 @@ describe("money", () => {
 
   it("1,000 × 333 is 333,000", () => {
     expect(lineAmount("1000", 333)).toBe(333_000n);
+  });
+});
+
+describe("changeTotals", () => {
+  const c = { supply: 10_500_000n, vat: 1_050_000n, total: 11_550_000n };
+  it("recomputes VAT on the whole contract", () => {
+    expect(changeTotals(c, [{ amount: 2_000_000n }, { amount: 1_000_000n }])).toEqual({
+      supplyDelta: 3_000_000n,
+      vatDelta: 300_000n,
+      totalDelta: 3_300_000n,
+      supplyAfter: 13_500_000n,
+      vatAfter: 1_350_000n,
+      totalAfter: 14_850_000n,
+    });
+  });
+  it("rounds VAT down on the new supply, not per change", () => {
+    const r = changeTotals(c, [{ amount: 9n }]);
+    expect(r.vatAfter).toBe(1_050_000n);
+    expect(r.vatDelta).toBe(0n);
+  });
+  it("handles a cut", () => {
+    expect(changeTotals(c, [{ amount: -500_000n }]).totalAfter).toBe(11_000_000n);
   });
 });

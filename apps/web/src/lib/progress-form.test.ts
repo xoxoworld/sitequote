@@ -18,12 +18,18 @@ const step = (over: Partial<StepView> = {}): StepView => ({
   percent: 0,
   contractAmount: 0,
   memo: null,
+  amountChanged: false,
   photos: [],
   updatedAt: "2027-01-01T00:00:00Z",
   ...over,
 });
 
 describe("stepPatch", () => {
+  it("saving an unchanged percent still counts while the amount moved (stage 11)", () => {
+    const s = step({ status: "in_progress", percent: 40, amountChanged: true });
+    expect(stepPatch(s, formFor(s))).toEqual({ patch: { percent: 40 } });
+  });
+
   it("no change → null", () => {
     const s = step({ startDate: "2027-01-04", memo: "메모" });
     expect(stepPatch(s, formFor(s))).toBeNull();

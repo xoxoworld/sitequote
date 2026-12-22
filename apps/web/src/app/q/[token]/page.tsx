@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CustomerDecision } from "@/components/CustomerDecision";
 import { CustomerBilling } from "@/components/CustomerBilling";
+import { CustomerContract } from "@/components/CustomerContract";
 import { CustomerProgress } from "@/components/CustomerProgress";
 import { DepositPanel } from "@/components/DepositPanel";
 import { ItemsTable } from "@/components/ItemsTable";
@@ -99,6 +100,10 @@ async function CustomerQuote({ params }: PageProps<"/q/[token]">) {
         <p role="status" className={styles.done}>
           {decided}에 수정을 요청하셨습니다. 업체가 새 견적서를 보내 드립니다.
         </p>
+      )}
+
+      {!quote.notice && quote.contract && (
+        <CustomerContract token={token} contract={quote.contract} />
       )}
 
       {!quote.notice && quote.progress && (

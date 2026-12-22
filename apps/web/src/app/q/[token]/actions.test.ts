@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { acceptQuote, declineQuote, requestChanges, startDepositPayment } from "./actions";
+import { acceptChange, acceptQuote, declineChange, declineQuote, requestChanges, startDepositPayment } from "./actions";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/cache", () => ({ refresh: () => {} }));
@@ -83,4 +83,33 @@ it("payments being off (404) or a sleeping server give a message, not an order",
   expect(await startDepositPayment(TOKEN)).toEqual({
     error: "서버를 깨우는 중입니다. 1분쯤 뒤에 다시 눌러 주세요.",
   });
+});
+
+it("a contract change is accepted or declined by its number, the reason optional", async () => {
+  const bodies: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push(new URL(url).pathname);
+    bodies.push(init?.body ? JSON.parse(String(init.body)) : undefined);
+    return Response.json({ status: "ok" });
+  });
+  expect(await acceptChange(TOKEN, 2)).toBeNull();
+  expect(calls.at(-1)).toBe(`/v1/public/links/${TOKEN}/changes/2/accept`);
+  expect(await declineChange(TOKEN, 2, "  예산 초과 ")).toBeNull();
+  expect(calls.at(-1)).toBe(`/v1/public/links/${TOKEN}/changes/2/decline`);
+  expect(bodies.at(-1)).toEqual({ reason: "예산 초과" });
+  expect(await declineChange(TOKEN, 2, " ")).toBeNull();
+  expect(bodies.at(-1)).toEqual({});
+  expect(await declineChange(TOKEN, 2, "가".repeat(201))).toBe("거절 사유는 200자 이내로 적어 주세요.");
+  await expect(acceptChange(TOKEN, 1.5)).rejects.toThrow("Invalid change");
+});
+
+it("a change withdrawn meanwhile says it was not accepted", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.includes("/changes/")
+      ? Response.json({ message: "Already handled" }, { status: 409 })
+      : Response.json({ status: "ok" }),
+  );
+  expect(await acceptChange(TOKEN, 1)).toBe(
+    "업체가 회수했거나 이미 처리된 변경 견적이라 반영하지 못했습니다. 화면을 새로 고쳤습니다.",
+  );
 });

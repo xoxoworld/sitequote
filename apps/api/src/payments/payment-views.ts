@@ -19,7 +19,7 @@ export const OPEN_STATUSES: PaymentStatus[] = ['ready', 'confirming'];
  */
 export async function publicDeposit(
   db: Pick<TenantTx, 'payment'>,
-  version: { id: string; total: bigint },
+  version: { id: string; contractTotal: bigint },
 ): Promise<PublicDeposit<Date> | null> {
   return (await shownDeposit(db, version))?.deposit ?? null;
 }
@@ -27,7 +27,7 @@ export async function publicDeposit(
 /** The deposit as staff see it: the customer's view plus the refunds of the paid payment. */
 export async function staffDeposit(
   db: Pick<TenantTx, 'payment' | 'paymentRefund'>,
-  version: { id: string; total: bigint },
+  version: { id: string; contractTotal: bigint },
 ): Promise<DepositView<Date> | null> {
   const shown = await shownDeposit(db, version);
   if (!shown) return null;
@@ -64,7 +64,7 @@ export function refundable(deposit: DepositView<Date> | null): boolean {
 
 async function shownDeposit(
   db: Pick<TenantTx, 'payment'>,
-  version: { id: string; total: bigint },
+  version: { id: string; contractTotal: bigint },
 ): Promise<{ deposit: PublicDeposit<Date>; paymentId: string | null } | null> {
   const rows = await db.payment.findMany({
     where: {
@@ -82,7 +82,7 @@ async function shownDeposit(
   });
   const paid = rows.find((r) => PAID_STATUSES.includes(r.status));
   const shown = paid ?? rows[0] ?? null;
-  const amount = shown?.amount ?? depositAmount(version.total);
+  const amount = shown?.amount ?? depositAmount(version.contractTotal);
   if (amount <= 0n) return null;
   return {
     paymentId: paid?.id ?? null,

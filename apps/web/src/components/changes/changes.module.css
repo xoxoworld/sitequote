@@ -1,0 +1,187 @@
+.box {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 24px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.box p {
+  margin: 0;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.change[data-status="declined"],
+.change[data-status="withdrawn"] {
+  color: var(--muted);
+}
+
+.change summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.no,
+.status {
+  font-weight: 700;
+}
+
+.status {
+  color: var(--accent);
+}
+
+.name,
+.description,
+.note {
+  overflow-wrap: anywhere;
+}
+
+.note {
+  padding-left: 12px;
+  border-left: 3px solid var(--status-in_review);
+}
+
+/* Digits that line up but may still wrap (the global .tabular does not). */
+.nums {
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+
+.table {
+  margin-top: 8px;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: max-content minmax(120px, max-content);
+  gap: 4px 20px;
+  justify-content: end;
+  margin: 8px 0 0;
+}
+
+.totals dt {
+  color: var(--muted);
+}
+
+.totals dd {
+  margin: 0;
+}
+
+.totals .grand {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.editor {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.title {
+  display: grid;
+  gap: 4px;
+  max-width: 560px;
+}
+
+.rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 3fr 2fr 4fr auto;
+  gap: 8px;
+}
+
+.hint {
+  font-size: var(--text-s);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.actions input {
+  width: auto;
+  min-width: 14rem;
+}
+
+@media (max-width: 600px) {
+  .row {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .row input:nth-of-type(3) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  /* One block per trade: name and amount, the description below. */
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .table .description {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    font-size: var(--text-s);
+    color: var(--muted);
+  }
+
+  .table .description:empty {
+    display: none;
+  }
+}
+
+/* On the customer's page the section opens the page, so its space goes below. */
+.customer {
+  margin: 0 0 24px;
+}
+
+.customer h3 {
+  margin: 0;
+}

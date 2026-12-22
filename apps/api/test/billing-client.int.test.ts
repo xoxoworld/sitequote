@@ -101,6 +101,77 @@ describe('BillingClient (against the fake)', () => {
     );
   });
 
+  describe('contract revisions (stage 11, like billing 11a)', () => {
+    const STEP2 = '55555555-5555-4555-8555-555555555555';
+    const two = (
+      revision: number | undefined,
+      a: number,
+      b: number,
+      pa: number,
+      pb: number,
+      deposit = 0,
+    ) => ({
+      ...body(),
+      contract: {
+        supply: a + b,
+        vat: Math.floor((a + b) / 10),
+        total: a + b + Math.floor((a + b) / 10),
+        ...(revision === undefined ? {} : { revision }),
+      },
+      depositHeld: deposit,
+      trades: [
+        { stepId: STEP, name: '철거', amount: a, percent: pa },
+        { stepId: STEP2, name: '골조', amount: b, percent: pb },
+      ],
+    });
+
+    it('a higher revision amends the contract', async () => {
+      const c = clientFor(fake.url);
+      expect(
+        (
+          await c.createClaim(
+            two(undefined, 500_000, 1_000_000, 100, 30),
+            'r-1',
+          )
+        ).ok,
+      ).toBe(true);
+      const r = await c.createClaim(two(1, 500_000, 2_000_000, 100, 30), 'r-2');
+      expect(r).toMatchObject({ ok: true, status: 201 });
+      expect(fake.contractOf(TENANT, VERSION)).toMatchObject({
+        total: 2_750_000,
+        revision: 1,
+      });
+    });
+
+    it('an older revision is stale; a cut below a claim is contract_below_claimed', async () => {
+      const c = clientFor(fake.url);
+      await c.createClaim(two(1, 500_000, 1_000_000, 100, 60), 'r-1');
+      expect(
+        await c.createClaim(two(0, 500_000, 1_000_000, 100, 70), 'r-2'),
+      ).toMatchObject({
+        ok: false,
+        status: 409,
+        code: 'stale_contract',
+      });
+      expect(
+        await c.createClaim(two(2, 500_000, 500_000, 100, 70), 'r-3'),
+      ).toMatchObject({
+        ok: false,
+        status: 409,
+        code: 'contract_below_claimed',
+      });
+    });
+
+    it('a cut trade claims nothing until progress passes its claim', async () => {
+      const c = clientFor(fake.url);
+      await c.createClaim(two(0, 500_000, 1_000_000, 50, 60), 'r-1');
+      const r = await c.createClaim(two(1, 500_000, 800_000, 100, 60), 'r-2');
+      expect(r).toMatchObject({ ok: true });
+      if (!r.ok) return;
+      expect(r.value.lines.map((l) => l.thisSupply)).toEqual([250_000, 0]);
+    });
+  });
+
   it('paid, cancel and reset reach their paths', async () => {
     const client = clientFor(fake.url);
     const made = await client.createClaim(body(), 'k-1');

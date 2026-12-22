@@ -152,6 +152,7 @@ export class QuotesService {
             versionNo: true,
             status: true,
             total: true,
+            contractTotal: true,
             progressCompletedAt: true,
             steps: { select: { percent: true } },
           },
@@ -177,7 +178,7 @@ export class QuotesService {
           progress: accepted
             ? {
                 versionNo: accepted.versionNo,
-                total: won(accepted.total),
+                total: won(accepted.contractTotal),
                 overall: overallPercent(accepted.steps.map((s) => s.percent)),
                 completed: accepted.progressCompletedAt !== null,
               }
@@ -285,6 +286,7 @@ export class QuotesService {
           subtotal: totals.subtotal,
           vat: totals.vat,
           total: totals.total,
+          ...contractOf(totals),
         },
       });
       if (count === 0) throw new ConflictException('Version is not editable');
@@ -417,6 +419,7 @@ export class QuotesService {
             subtotal: totals.subtotal,
             vat: totals.vat,
             total: totals.total,
+            ...contractOf(totals),
           },
         });
         await tx.quoteItem.createMany({
@@ -625,7 +628,7 @@ export class QuotesService {
   /** The staff view of the deposit: accepted versions only, while payments are on. */
   private async deposit(
     db: Pick<TenantTx, 'payment' | 'paymentRefund'>,
-    version: { id: string; status: QuoteStatus; total: bigint },
+    version: { id: string; status: QuoteStatus; contractTotal: bigint },
   ): Promise<DepositView<Date> | null> {
     if (!this.toss.enabled || version.status !== 'accepted') return null;
     return staffDeposit(db, version);
@@ -673,3 +676,10 @@ export class QuotesService {
     };
   }
 }
+
+/** Until a change is accepted the contract is the quote itself (stage 11). */
+const contractOf = (t: { subtotal: bigint; vat: bigint; total: bigint }) => ({
+  contractSupply: t.subtotal,
+  contractVat: t.vat,
+  contractTotal: t.total,
+});

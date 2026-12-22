@@ -25,6 +25,16 @@ export function notificationText(n: NotificationView): string {
       return `계약금이 결제되었습니다 · ${n.customerName}`;
     case "payment_refunded":
       return `계약금이 환불되었습니다 · ${n.customerName}`;
+    case "change_submitted":
+      return `${actor}님이 ${n.quoteNumber} 계약 변경 승인을 요청했습니다.`;
+    case "change_approved":
+      return `${actor}님이 ${n.quoteNumber} 계약 변경을 승인했습니다. 고객에게 보낼 수 있습니다.`;
+    case "change_rejected":
+      return `${actor}님이 ${n.quoteNumber} 계약 변경을 반려했습니다.`;
+    case "change_accepted":
+      return `${n.customerName} 님이 ${n.quoteNumber} 계약 변경을 승인했습니다. 계약 금액이 바뀌었습니다.`;
+    case "change_declined":
+      return `${n.customerName} 님이 ${n.quoteNumber} 계약 변경을 거절했습니다.`;
   }
 }
 

@@ -196,6 +196,8 @@ export type PublicQuoteView<D = string> = {
   payment: PublicDeposit<D> | null;
   /** Progress claims; null while billing is off or not answering, or before acceptance. */
   billing: PublicBilling<D> | null;
+  /** Contract changes (stage 11); null before acceptance. */
+  contract: PublicContractView<D> | null;
 };
 
 /** What a staff notification is about (spec §4.5). */
@@ -209,7 +211,12 @@ export type NotificationKind =
   | "expiring_soon"
   | "request_received"
   | "payment_completed"
-  | "payment_refunded";
+  | "payment_refunded"
+  | "change_submitted"
+  | "change_approved"
+  | "change_rejected"
+  | "change_accepted"
+  | "change_declined";
 
 export type NotificationView<D = string> = {
   id: string;
@@ -254,6 +261,8 @@ export type StepView<D = string> = {
   contractAmount: number;
   /** Staff only; never in a customer response. */
   memo: string | null;
+  /** An accepted change moved the amount of this step in progress; clears when its percent is saved. */
+  amountChanged: boolean;
   /** Oldest first. */
   photos: StepPhotoView<D>[];
   updatedAt: D;
@@ -390,4 +399,93 @@ export type PublicBilling<D = string> = {
   summary: { contractTotal: number; claimedGross: number; paidAmount: number };
   /** Newest first. */
   claims: PublicBillingClaim<D>[];
+};
+
+/** Contract changes (stage 11). */
+export type ChangeStatus =
+  | "draft"
+  | "in_review"
+  | "ready_to_send"
+  | "sent"
+  | "accepted"
+  | "declined"
+  | "withdrawn";
+
+export type ChangeAction =
+  | "save"
+  | "submit"
+  | "approve"
+  | "reject"
+  | "send"
+  | "withdraw";
+
+export type ChangeLineView = {
+  name: string;
+  description: string | null;
+  /** Signed supply amount, never 0. */
+  amount: number;
+};
+
+export type ChangeAmounts = {
+  supplyDelta: number;
+  vatDelta: number;
+  totalDelta: number;
+  supplyAfter: number;
+  vatAfter: number;
+  totalAfter: number;
+};
+
+export type ChangeEventView<D = string> = {
+  action: string;
+  fromStatus: ChangeStatus;
+  toStatus: ChangeStatus;
+  actorName: string | null;
+  reason: string | null;
+  createdAt: D;
+};
+
+export type ContractChangeView<D = string> = ChangeAmounts & {
+  changeNo: number;
+  status: ChangeStatus;
+  title: string;
+  authorName: string;
+  lines: ChangeLineView[];
+  /** Why the customer declined, when they said. */
+  declineReason: string | null;
+  decidedAt: D | null;
+  allowedActions: ChangeAction[];
+  events: ChangeEventView<D>[];
+};
+
+/** The current contract of an accepted version. */
+export type ContractView = {
+  revision: number;
+  supply: number;
+  vat: number;
+  total: number;
+  /** The quote's own total, before any change. */
+  originalTotal: number;
+};
+
+export type ContractChangesView<D = string> = {
+  contract: ContractView;
+  /** The step names a line may name (the accepted version's steps). */
+  stepNames: string[];
+  /** Whether the caller may start a change now. */
+  canCreate: boolean;
+  changes: ContractChangeView<D>[];
+};
+
+/** The customer's view: no author, no internal review, no staff notes. */
+export type PublicContractView<D = string> = {
+  originalTotal: number;
+  currentTotal: number;
+  accepted: { changeNo: number; title: string; decidedAt: D; totalDelta: number }[];
+  pending:
+    | (ChangeAmounts & {
+        changeNo: number;
+        title: string;
+        lines: ChangeLineView[];
+      })
+    | null;
 };

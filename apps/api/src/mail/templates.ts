@@ -74,3 +74,19 @@ export function progressCompleteEmail(
     '진행 상황 보기',
   );
 }
+
+/** A contract change sent to the customer (stage 11): they decide on the same link. */
+export function contractChangeEmail(
+  q: QuoteEmailInput & { changeNo: number; title: string },
+): RenderedEmail {
+  return render(
+    `[${q.companyName}] 견적서 ${q.quoteNumber}의 계약 변경 ${q.changeNo}번을 확인해 주세요`,
+    [
+      `${q.customerName}님, 안녕하세요. ${q.companyName}입니다.`,
+      `진행 중인 공사의 계약 변경을 보내드립니다: ${q.title}`,
+      '아래 링크에서 바뀌는 공종과 금액을 확인하시고 승인 또는 거절을 선택해 주세요. 로그인은 필요 없습니다.',
+    ],
+    q.linkUrl,
+    '계약 변경 보기',
+  );
+}

@@ -24,6 +24,9 @@ type VersionRef = { quoteId: string; versionNo: number };
 
 const ASLEEP = '청구 서비스를 깨우는 중입니다. 잠시 뒤 다시 시도해 주세요.';
 const NOTHING = '청구할 금액이 없습니다';
+export const CHANGE_WITH_CUSTOMER = '고객이 검토 중인 변경 견적이 있습니다';
+export const BELOW_CLAIMED =
+  '변경 후 공종 금액이 이미 청구한 금액보다 작습니다.';
 
 /**
  * Staff claims (stage 10). Billing keeps every claim; this service checks the caller and the
@@ -47,7 +50,12 @@ export class BillingService {
       if (res.kind === 'rejected') this.unexpected(res, 'list');
       return { available: false };
     }
-    return staffBillingView(res.value, version, user.role);
+    const withCustomer = await this.tenantDb
+      .for(user.tenantId)
+      .contractChange.count({
+        where: { versionId: version.id, status: 'sent' },
+      });
+    return staffBillingView(res.value, version, user.role, withCustomer > 0);
   }
 
   /** 201 for a new round, 200 for the same key again (no second audit entry). */
@@ -56,30 +64,43 @@ export class BillingService {
     ref: VersionRef,
     idempotencyKey: string,
   ): Promise<{ claim: BillingClaimView; created: boolean }> {
-    const version = await this.accepted(user, ref);
+    const { id: versionId } = await this.accepted(user, ref);
     const db = this.tenantDb.for(user.tenantId);
-    const steps = await db.progressStep.findMany({
-      where: { versionId: version.id, contractAmount: { gt: 0n } },
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true, name: true, contractAmount: true, percent: true },
-    });
-    if (steps.length === 0) throw new BadRequestException(NOTHING);
-    const paid = await db.payment.findFirst({
-      where: {
-        versionId: version.id,
-        status: { in: ['done', 'partial_refunded'] },
-      },
-      select: { amount: true, refundedAmount: true },
-    });
-    const res = await this.billing.createClaim(
-      {
+    // Under the version lock: no claim while the customer decides on a change, and a change is
+    // not sent while this claim is with billing (claim_started_at, 30 s at most). The billing
+    // call itself holds no lock.
+    const body = await db.$transaction(async (tx) => {
+      await this.tenantDb.lockVersion(tx, versionId);
+      if (
+        await tx.contractChange.count({ where: { versionId, status: 'sent' } })
+      )
+        throw new ConflictException(CHANGE_WITH_CUSTOMER);
+      const version = await tx.quoteVersion.findFirstOrThrow({
+        where: { id: versionId },
+      });
+      const steps = await tx.progressStep.findMany({
+        where: { versionId, contractAmount: { gt: 0n } },
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        select: { id: true, name: true, contractAmount: true, percent: true },
+      });
+      if (steps.length === 0) throw new BadRequestException(NOTHING);
+      const paid = await tx.payment.findFirst({
+        where: { versionId, status: { in: ['done', 'partial_refunded'] } },
+        select: { amount: true, refundedAmount: true },
+      });
+      await tx.quoteVersion.update({
+        where: { id: versionId },
+        data: { claimStartedAt: new Date() },
+      });
+      return {
         tenantId: user.tenantId,
-        versionId: version.id,
+        versionId,
         actorId: user.id,
         contract: {
-          supply: won(version.subtotal),
-          vat: won(version.vat),
-          total: won(version.total),
+          supply: won(version.contractSupply),
+          vat: won(version.contractVat),
+          total: won(version.contractTotal),
+          revision: version.contractRevision,
         },
         depositHeld: paid ? won(paid.amount - paid.refundedAmount) : 0,
         trades: steps.map((s) => ({
@@ -88,9 +109,17 @@ export class BillingService {
           amount: won(s.contractAmount),
           percent: s.percent,
         })),
-      },
-      idempotencyKey,
-    );
+      };
+    });
+    let res: Awaited<ReturnType<BillingClient['createClaim']>>;
+    try {
+      res = await this.billing.createClaim(body, idempotencyKey);
+    } finally {
+      await db.quoteVersion.updateMany({
+        where: { id: versionId },
+        data: { claimStartedAt: null },
+      });
+    }
     const claim = this.settle(res, 'create');
     const created = res.ok && res.status === 201;
     // A replay (200) may follow a first try whose answer was lost after billing saved the
@@ -148,9 +177,7 @@ export class BillingService {
         select: {
           id: true,
           status: true,
-          subtotal: true,
-          vat: true,
-          total: true,
+          contractTotal: true,
         },
       });
     if (version?.status !== 'accepted') throw new NotFoundException();
@@ -181,12 +208,10 @@ export class BillingService {
     action: AuditAction,
     claimId: string,
   ): Promise<boolean> {
-    const found = await this.tenantDb
-      .for(user.tenantId)
-      .auditLog.findFirst({
-        where: { action, targetId: claimId },
-        select: { id: true },
-      });
+    const found = await this.tenantDb.for(user.tenantId).auditLog.findFirst({
+      where: { action, targetId: claimId },
+      select: { id: true },
+    });
     return found !== null;
   }
 
@@ -224,6 +249,12 @@ export class BillingService {
       case 'not_latest':
       case 'invalid_state':
         throw new ConflictException(res.message);
+      case 'stale_contract':
+        throw new ConflictException(
+          '계약 금액이 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.',
+        );
+      case 'contract_below_claimed':
+        throw new ConflictException(BELOW_CLAIMED);
       case 'not_found':
         throw new NotFoundException();
       case 'idempotency_conflict':

@@ -29,6 +29,8 @@ import {
 import { applyStepPatch } from './step-rules.js';
 import type { PatchStepDto } from './steps.dto.js';
 
+const RENAME_WHILE_SENT =
+  '고객이 변경 견적을 검토하는 동안에는 공정 이름을 바꿀 수 없습니다.';
 const NOT_ACCEPTED = 'Progress is only for an accepted quote';
 const STEP_ORDER = [
   { position: 'asc' as const },
@@ -145,6 +147,14 @@ export class StepsService {
       if (startDate && endDate && startDate > endDate) {
         throw new BadRequestException('startDate must not be after endDate');
       }
+      // The change's lines name their steps, and acceptance matches them by that name (stage 11).
+      if (dto.name !== undefined && dto.name !== current.name) {
+        const sent = await tx.contractChange.findFirst({
+          where: { versionId: current.versionId, status: 'sent' },
+          select: { id: true },
+        });
+        if (sent) throw new ConflictException(RENAME_WHILE_SENT);
+      }
       const next = applyStepPatch(current, dto);
       if (next === 'percent_not_in_progress') {
         throw new BadRequestException(
@@ -160,6 +170,10 @@ export class StepsService {
           endDate: toDate(endDate),
           status: next.status,
           percent: next.percent,
+          // Saving the progress is the staff's answer to "the amount changed" (stage 11).
+          ...((dto.percent !== undefined || dto.status !== undefined) && {
+            amountChangedAt: null,
+          }),
           updatedById: actor.id,
         },
         include: WITH_PHOTOS,

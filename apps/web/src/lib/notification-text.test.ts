@@ -45,6 +45,21 @@ describe("notificationText", () => {
     expect(notificationText(n(kind, null))).toBe(text);
   });
 
+  it.each([
+    ["change_submitted", "이팀장님이 Q-2026-0001 계약 변경 승인을 요청했습니다."],
+    ["change_approved", "이팀장님이 Q-2026-0001 계약 변경을 승인했습니다. 고객에게 보낼 수 있습니다."],
+    ["change_rejected", "이팀장님이 Q-2026-0001 계약 변경을 반려했습니다."],
+  ] as const)("%s names the staff member", (kind, text) => {
+    expect(notificationText(n(kind))).toBe(text);
+  });
+
+  it.each([
+    ["change_accepted", "김민지 님이 Q-2026-0001 계약 변경을 승인했습니다. 계약 금액이 바뀌었습니다."],
+    ["change_declined", "김민지 님이 Q-2026-0001 계약 변경을 거절했습니다."],
+  ] as const)("%s names the customer", (kind, text) => {
+    expect(notificationText(n(kind, null))).toBe(text);
+  });
+
   it("request_received names the customer of a partner inquiry", () => {
     expect(notificationText(n("request_received", null))).toBe(
       "홈페이지에서 새 견적 요청이 들어왔습니다 · 김민지",

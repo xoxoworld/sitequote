@@ -1,7 +1,8 @@
-import type { QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
+import type { ContractChangesView, QuoteDetail, QuoteStatus, VersionView } from "@sitequote/shared";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BillingSection } from "@/components/billing/BillingSection";
+import { ContractChanges } from "@/components/changes/ContractChanges";
 import { DepositStaffPanel } from "@/components/DepositStaffPanel";
 import { History } from "@/components/History";
 import { ItemsEditor } from "@/components/ItemsEditor";
@@ -12,7 +13,7 @@ import { UnsavedChangesProvider } from "@/components/UnsavedChanges";
 import { StatusBadge } from "@/components/StatusBadge";
 import { StatusTrack } from "@/components/StatusTrack";
 import { LoadingNotice } from "@/components/waking/LoadingNotice";
-import { apiOrRedirect } from "@/lib/api";
+import { api, apiOrRedirect } from "@/lib/api";
 import { formatPhone } from "@/lib/format";
 import { getMe } from "@/lib/me";
 import styles from "./quote.module.css";
@@ -35,6 +36,12 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
   const asked = Number(typeof v === "string" ? v : NaN);
   const versionNo = quote.versions.some((x) => x.versionNo === asked) ? asked : (live ?? latest).versionNo;
   const version = await apiOrRedirect<VersionView>("GET", `/quotes/${id}/versions/${versionNo}`);
+  const accepted = version.status === "accepted";
+  // An API deployed after this page has no such route yet: the rest of the quote still shows.
+  const result = accepted
+    ? await api<ContractChangesView>("GET", `/quotes/${id}/versions/${versionNo}/changes`)
+    : null;
+  const changes = result?.ok ? result.data : null;
 
   return (
     <>
@@ -123,12 +130,23 @@ async function Quote({ params, searchParams }: PageProps<"/quotes/[id]">) {
         />
       )}
 
+      {changes && <ContractChanges quoteId={id} versionNo={versionNo} view={changes} />}
+      {accepted && !changes && (
+        <p role="status" className="muted">
+          계약 변경을 불러오지 못했습니다. 잠시 뒤 새로 고침해 주세요.
+        </p>
+      )}
+
       {version.status === "accepted" && <ProgressSection quoteId={id} canManage={await canManageSteps()} />}
 
       {version.status === "accepted" && (
         // Billing may be asleep (up to 5 s): the rest of the quote does not wait for it.
         <Suspense fallback={null}>
-          <BillingSection quoteId={id} versionNo={versionNo} />
+          <BillingSection
+            quoteId={id}
+            versionNo={versionNo}
+            changeWithCustomer={!!changes?.changes.some((c) => c.status === "sent")}
+          />
         </Suspense>
       )}
 

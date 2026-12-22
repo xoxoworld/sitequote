@@ -337,6 +337,9 @@ export class DemoResetService {
     await tx.customerLink.createMany({ data: seed.links });
     await tx.quoteSnapshot.createMany({ data: seed.snapshots });
     await tx.progressStep.createMany({ data: seed.steps });
+    await tx.contractChange.createMany({ data: seed.changes });
+    await tx.contractChangeLine.createMany({ data: seed.changeLines });
+    await tx.contractChangeEvent.createMany({ data: seed.changeEvents });
     await tx.stepPhoto.createMany({
       data: seed.photos.map((p) => {
         const keys = photoKeys(this.storage, DEMO_TENANT_ID, p.id);

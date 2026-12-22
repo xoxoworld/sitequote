@@ -56,6 +56,19 @@ describe('customer deposit payment', () => {
     });
   });
 
+  it('the deposit follows the current contract total (stage 11)', async () => {
+    const { token, quoteId } = await acceptedQuote(server);
+    const v = await prisma.quoteVersion.findFirstOrThrow({ where: { quoteId } });
+    const versionId = v.id;
+    expect(v.contractTotal).toBe(v.total);
+    await prisma.quoteVersion.update({
+      where: { id: versionId },
+      data: { contractSupply: 2_000_000n, contractVat: 200_000n, contractTotal: 2_200_000n },
+    });
+    expect((await view(token).expect(200)).body.payment.amount).toBe(220_000);
+    expect((await order(token).expect(200)).body.amount).toBe(220_000);
+  });
+
   it('opens one order however often it is asked for, priced by the server', async () => {
     const { token } = await acceptedQuote(server);
     const a = (await order(token).expect(200)).body;

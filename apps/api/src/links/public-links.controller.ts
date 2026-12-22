@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Req,
@@ -17,7 +18,11 @@ import { Throttle, minutes } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { clientIp } from '../common/client-ip.js';
 import type { Env } from '../config/env.js';
-import { DeclineDto, RequestChangesDto } from './public-links.dto.js';
+import {
+  DeclineChangeDto,
+  DeclineDto,
+  RequestChangesDto,
+} from './public-links.dto.js';
 import {
   PublicLinksService,
   type DecisionMeta,
@@ -102,6 +107,40 @@ export class PublicLinksController {
     const reason =
       body.reason === 'other' ? `other: ${body.detail!}` : body.reason;
     return this.links.decide(token, 'decline', reason, this.meta(req));
+  }
+
+  /** Accepts a contract change (stage 11): the contract and its steps move with it. Once only. */
+  @Post('changes/:changeNo/accept')
+  @HttpCode(200)
+  acceptChange(
+    @Param('token') token: string,
+    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Req() req: Request,
+  ) {
+    return this.links.decideChange(
+      token,
+      changeNo,
+      'accept',
+      undefined,
+      this.meta(req),
+    );
+  }
+
+  @Post('changes/:changeNo/decline')
+  @HttpCode(200)
+  declineChange(
+    @Param('token') token: string,
+    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Body() body: DeclineChangeDto,
+    @Req() req: Request,
+  ) {
+    return this.links.decideChange(
+      token,
+      changeNo,
+      'decline',
+      body.reason || undefined,
+      this.meta(req),
+    );
   }
 
   private meta(req: Request): DecisionMeta {

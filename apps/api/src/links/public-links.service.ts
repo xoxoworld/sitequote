@@ -13,6 +13,7 @@ import { OutboxService } from '../outbox/outbox.service.js';
 import { NotificationBus } from '../notifications/notification-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TossClient } from '../payments/toss.client.js';
+import { ChangesService } from '../changes/changes.service.js';
 import { BillingClient } from '../billing/billing.client.js';
 import { publicBilling } from '../billing/billing-views.js';
 import { publicDeposit } from '../payments/payment-views.js';
@@ -50,6 +51,7 @@ export class PublicLinksService {
     private readonly photos: PhotosService,
     private readonly toss: TossClient,
     private readonly billing: BillingClient,
+    private readonly changes: ChangesService,
   ) {}
 
   /**
@@ -94,10 +96,12 @@ export class PublicLinksService {
     link: Resolved,
     view: PublicQuoteView<Date>,
   ): Promise<PublicQuoteView<Date>['billing']> {
-    if (view.status !== 'accepted' || !this.billing.enabled) return null;
+    if (!view.contract || !this.billing.enabled) return null;
     const res = await this.billing.listClaims(link.tenantId, link.versionId);
     return res.ok
-      ? publicBilling(res.value, { total: BigInt(view.total) })
+      ? publicBilling(res.value, {
+          contractTotal: BigInt(view.contract.currentTotal),
+        })
       : null;
   }
 
@@ -133,6 +137,16 @@ export class PublicLinksService {
           },
         );
         if (action === 'accept') {
+          // The contract starts as the quote. Written again here so a version an older server saved
+          // during a deploy (without contract_*) cannot become a contract of 0 won.
+          await tx.quoteVersion.update({
+            where: { id: version.id },
+            data: {
+              contractSupply: version.subtotal,
+              contractVat: version.vat,
+              contractTotal: version.total,
+            },
+          });
           await this.snapshot(tx, link);
           await this.steps.createForAcceptance(
             tx,
@@ -159,6 +173,26 @@ export class PublicLinksService {
         (await this.alreadyDecided(db, link.versionId, action));
       if (!repeat) throw err;
     }
+    return this.read(link);
+  }
+
+  /** Accepts or declines the contract change the customer was sent (stage 11). */
+  async decideChange(
+    token: string,
+    changeNo: number,
+    action: 'accept' | 'decline',
+    reason: string | undefined,
+    meta: DecisionMeta,
+  ): Promise<PublicQuoteView<Date>> {
+    const link = await this.resolve(token);
+    await this.changes.decide(
+      link.tenantId,
+      link.versionId,
+      changeNo,
+      action,
+      reason,
+      { clientIp: meta.clientIp, userAgent: meta.userAgent?.slice(0, 300) },
+    );
     return this.read(link);
   }
 
@@ -318,6 +352,10 @@ export class PublicLinksService {
       payment:
         version.status === 'accepted' && this.toss.enabled
           ? await publicDeposit(db, version)
+          : null,
+      contract:
+        version.status === 'accepted'
+          ? await this.changes.forCustomer(db, version)
           : null,
       // Filled in by view(); a decision's answer does not wait for billing.
       billing: null,

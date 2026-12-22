@@ -18,11 +18,13 @@ const MANAGERS: Role[] = ['owner', 'manager'];
 export function billingActions(
   role: Role,
   claims: BillingClaim[],
+  changeWithCustomer = false,
 ): { version: BillingAction[]; claims: Map<string, BillingAction[]> } {
   const may = MANAGERS.includes(role);
   const latest = claims.filter((c) => c.status !== 'canceled').at(-1);
   return {
-    version: may ? ['create_claim'] : [],
+    // No new round while the customer decides on a contract change (stage 11).
+    version: may && !changeWithCustomer ? ['create_claim'] : [],
     claims: new Map(
       claims.map((c) => {
         const actions: BillingAction[] = [];
@@ -67,30 +69,35 @@ export function claimView(
   };
 }
 
-/** Billing has no contract row before the first claim: then the summary is the version's. */
+/**
+ * The contract total is always sitequote's current one: billing learns a changed contract only
+ * with the next claim (stage 11), and has no contract row before the first.
+ */
 export function summaryOf(
   list: BillingList,
-  version: { total: bigint },
+  version: { contractTotal: bigint },
 ): BillingSummaryView {
-  const total = won(version.total);
-  return (
-    list.summary ?? {
-      contractTotal: total,
-      claimedGross: 0,
-      paidAmount: 0,
-      remainingContract: total,
-      depositHeld: 0,
-      remainingDeposit: 0,
-    }
-  );
+  const total = won(version.contractTotal);
+  const s = list.summary ?? {
+    claimedGross: 0,
+    paidAmount: 0,
+    depositHeld: 0,
+    remainingDeposit: 0,
+  };
+  return {
+    ...s,
+    contractTotal: total,
+    remainingContract: total - s.claimedGross,
+  };
 }
 
 export function staffBillingView(
   list: BillingList,
-  version: { total: bigint },
+  version: { contractTotal: bigint },
   role: Role,
+  changeWithCustomer = false,
 ): BillingView {
-  const actions = billingActions(role, list.claims);
+  const actions = billingActions(role, list.claims, changeWithCustomer);
   return {
     available: true,
     summary: summaryOf(list, version),
@@ -104,7 +111,7 @@ export function staffBillingView(
 /** The customer's view, built field by field: canceled rounds and staff fields never leave. */
 export function publicBilling(
   list: BillingList,
-  version: { total: bigint },
+  version: { contractTotal: bigint },
 ): PublicBilling<Date> {
   const { contractTotal, claimedGross, paidAmount } = summaryOf(list, version);
   return {
