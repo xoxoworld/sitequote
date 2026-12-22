@@ -81,3 +81,81 @@ test("a rejected change goes back to its author with the reason", async ({ brows
   await expect(mine.getByLabel("1행 금액")).toHaveValue("100,000");
   await author.close();
 });
+
+/** Through the API: 방수 +200,000 and 전기 +100,000 (new total 1,144,000), sent to the customer. */
+async function sendChange(quoteId: string) {
+  const { estimatorToken, managerToken } = users();
+  const base = `/quotes/${quoteId}/versions/1/changes`;
+  const lines = [
+    { name: "방수", description: "벽면까지 방수", amount: 200_000 },
+    { name: "전기", amount: 100_000 },
+  ];
+  await call("POST", base, { title: "욕실 추가 공사", lines }, estimatorToken);
+  await call("POST", `${base}/1/submit`, undefined, estimatorToken);
+  await call("POST", `${base}/1/approve`, undefined, managerToken);
+  await call("POST", `${base}/1/send`, undefined, managerToken);
+}
+
+test("the customer accepts a change; the contract, steps and billing follow", async ({ browser }) => {
+  const { quoteId, link } = await acceptedQuote(`변경승인${Date.now()}`);
+  await sendChange(quoteId);
+  const customer = await pageAs(browser, null, link);
+  await customer.page.setViewportSize({ width: 390, height: 844 });
+  const section = customer.page.getByRole("region", { name: "계약 변경" });
+  const card = section.getByRole("group", { name: "변경 1 확인" });
+  await expect(card).toContainText("욕실 추가 공사");
+  await expect(card).toContainText("벽면까지 방수");
+  await expect(card).toContainText("+330,000원");
+  await expect(card).toContainText("1,144,000원");
+  expect(
+    await customer.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+  ).toBe(true);
+
+  await card.getByRole("button", { name: "변경 승인" }).click();
+  await card.getByRole("button", { name: "승인하고 계약 변경" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(section).toContainText("변경 1 승인");
+  await expect(section).toContainText("현재 계약 총액 1,144,000원");
+  await customer.close();
+
+  const boss = await pageAs(browser, stateFile("manager"), `/quotes/${quoteId}`);
+  const theirs = boss.page.getByRole("region", { name: "계약 변경" });
+  await expect(theirs).toContainText("현재 계약 총액 1,144,000원");
+  await expect(theirs.locator('[data-change="1"]')).toContainText("승인됨");
+  await expect(boss.page.locator('[data-step="전기"]')).toBeVisible();
+  await expect(boss.page.getByRole("region", { name: "기성 청구" })).toContainText("계약 총액 1,144,000원");
+  await boss.close();
+});
+
+test("the customer declines a change with a reason the staff can read", async ({ browser }) => {
+  const { quoteId, link } = await acceptedQuote(`변경거절${Date.now()}`);
+  await sendChange(quoteId);
+  const customer = await pageAs(browser, null, link);
+  const card = customer.page.getByRole("group", { name: "변경 1 확인" });
+  await card.getByRole("button", { name: "거절" }).click();
+  await card.getByLabel("거절 사유 (선택)").fill("예산 초과");
+  await card.getByRole("button", { name: "거절하기" }).click();
+  await expect(card).toHaveCount(0);
+  await customer.close();
+
+  const boss = await pageAs(browser, stateFile("manager"), `/quotes/${quoteId}`);
+  const change = boss.page.locator('[data-change="1"]');
+  await expect(change).toContainText("거절됨");
+  await change.getByText("욕실 추가 공사").click();
+  await expect(change).toContainText("거절 사유: 예산 초과");
+  await expect(boss.page.getByRole("region", { name: "계약 변경" })).toContainText("계약 총액 814,000원");
+  await boss.close();
+});
+
+test("a change withdrawn while the customer reads it says so instead of vanishing", async ({ browser }) => {
+  const { quoteId, link } = await acceptedQuote(`변경회수${Date.now()}`);
+  await sendChange(quoteId);
+  const customer = await pageAs(browser, null, link);
+  const card = customer.page.getByRole("group", { name: "변경 1 확인" });
+  await card.getByRole("button", { name: "변경 승인" }).click();
+  await call("POST", `/quotes/${quoteId}/versions/1/changes/1/withdraw`, undefined, users().managerToken);
+  await card.getByRole("button", { name: "승인하고 계약 변경" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(customer.page.getByText("반영하지 못했습니다")).toBeVisible();
+  await customer.close();
+});

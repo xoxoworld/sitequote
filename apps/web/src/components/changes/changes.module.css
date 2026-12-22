@@ -176,3 +176,12 @@
     display: none;
   }
 }
+
+/* On the customer's page the section opens the page, so its space goes below. */
+.customer {
+  margin: 0 0 24px;
+}
+
+.customer h3 {
+  margin: 0;
+}

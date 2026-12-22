@@ -21,10 +21,11 @@ function linkPath(token: string, action: string): string {
  * refreshes the page. A server that fell asleep while the customer read is asked first, so the
  * customer hears it in seconds and a decision never hangs half sent.
  */
-async function decide(path: string, body?: unknown): Promise<string | null> {
+async function decide(path: string, body?: unknown, conflict?: string): Promise<string | null> {
   if (!(await fetchApiAwake(apiUrl()))) return "서버를 깨우는 중입니다. 1분쯤 뒤에 다시 눌러 주세요.";
   const result: ApiResult<unknown> = await publicApi("POST", path, body);
   if (result.ok || result.status === 409) refresh();
+  if (conflict && !result.ok && result.status === 409) return conflict;
   return customerMessageFor(result);
 }
 
@@ -43,6 +44,23 @@ export async function declineQuote(token: string, reason: string, detail?: strin
   const text = String(detail ?? "").trim();
   if (reason === "other" && (text.length < 1 || text.length > 500)) return "기타 사유를 500자 이내로 적어 주세요.";
   return decide(linkPath(token, "decline"), reason === "other" ? { reason, detail: text } : { reason });
+}
+
+const CHANGE_CONFLICT = "업체가 회수했거나 이미 처리된 변경 견적이라 반영하지 못했습니다. 화면을 새로 고쳤습니다.";
+
+function changePath(token: string, changeNo: number, action: "accept" | "decline"): string {
+  if (!Number.isInteger(changeNo) || changeNo < 1) throw new Error("Invalid change");
+  return linkPath(token, `changes/${changeNo}/${action}`);
+}
+
+export async function acceptChange(token: string, changeNo: number): Promise<string | null> {
+  return decide(changePath(token, changeNo, "accept"), undefined, CHANGE_CONFLICT);
+}
+
+export async function declineChange(token: string, changeNo: number, reason: string): Promise<string | null> {
+  const text = String(reason ?? "").trim();
+  if (text.length > 200) return "거절 사유는 200자 이내로 적어 주세요.";
+  return decide(changePath(token, changeNo, "decline"), text ? { reason: text } : {}, CHANGE_CONFLICT);
 }
 
 /**
