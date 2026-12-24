@@ -44,7 +44,11 @@ export class PaymentsScheduler implements OnModuleInit, OnModuleDestroy {
       .upsertJobScheduler(
         'payments-reconcile',
         { every: EVERY_MS },
-        { name: 'payments-reconcile' },
+        {
+          name: 'payments-reconcile',
+          // Same limit as the expiry sweep: finished jobs must not pile up in Redis (288 a day).
+          opts: { removeOnComplete: 100, removeOnFail: 100 },
+        },
       )
       .catch((err: Error) =>
         this.logger.warn(

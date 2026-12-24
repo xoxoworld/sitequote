@@ -38,7 +38,11 @@ export class ExpiryScheduler implements OnModuleInit, OnModuleDestroy {
       .upsertJobScheduler(
         'expiry-sweep',
         { every: EVERY_MS },
-        { name: 'expiry-sweep' },
+        {
+          name: 'expiry-sweep',
+          // Without a limit every finished sweep (144 a day) stays in Redis for good, and it never evicts.
+          opts: { removeOnComplete: 100, removeOnFail: 100 },
+        },
       )
       .catch((err: Error) =>
         this.logger.warn(`could not schedule the expiry sweep: ${err.message}`),

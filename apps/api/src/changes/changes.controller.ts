@@ -3,13 +3,13 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Put,
 } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { Principal } from '../auth/principal.js';
+import { VersionNoPipe } from '../common/version-no.pipe.js';
 import { RejectChangeDto, SaveChangeDto } from './changes.dto.js';
 import { ChangesService } from './changes.service.js';
 
@@ -22,7 +22,7 @@ export class ChangesController {
   list(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
   ) {
     return this.changes.list(actor, id, no);
   }
@@ -31,7 +31,7 @@ export class ChangesController {
   create(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
+    @Param('no', VersionNoPipe) no: number,
     @Body() body: SaveChangeDto,
   ) {
     return this.changes.create(actor, id, no, body);
@@ -41,8 +41,8 @@ export class ChangesController {
   save(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
     @Body() body: SaveChangeDto,
   ) {
     return this.changes.save(actor, id, no, changeNo, body);
@@ -52,8 +52,8 @@ export class ChangesController {
   submit(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
   ) {
     return this.changes.review(actor, id, no, changeNo, 'submit');
   }
@@ -62,8 +62,8 @@ export class ChangesController {
   approve(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
   ) {
     return this.changes.review(actor, id, no, changeNo, 'approve');
   }
@@ -72,8 +72,8 @@ export class ChangesController {
   reject(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
     @Body() body: RejectChangeDto,
   ) {
     return this.changes.review(actor, id, no, changeNo, 'reject', body.reason);
@@ -83,8 +83,8 @@ export class ChangesController {
   send(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
   ) {
     return this.changes.send(actor, id, no, changeNo);
   }
@@ -93,8 +93,8 @@ export class ChangesController {
   withdraw(
     @CurrentUser() actor: Principal,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('no', ParseIntPipe) no: number,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('no', VersionNoPipe) no: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
   ) {
     return this.changes.withdraw(actor, id, no, changeNo);
   }

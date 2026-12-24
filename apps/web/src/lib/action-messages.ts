@@ -59,11 +59,11 @@ export function customerMessageFor(result: ApiResult<unknown>): string | null {
   return "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
 }
 
-/** Progress actions: a 404 means someone else deleted the step or photo while this page was open. */
 /** What a progress action says when the step or photo was deleted by someone else. */
 export const GONE_MESSAGE =
   "다른 사람이 이미 지웠습니다. 화면을 새로 고쳤습니다.";
 
+/** Progress actions: a 404 means someone else deleted the step or photo while this page was open. */
 export function progressMessageFor(result: ApiResult<unknown>): string | null {
   if (!result.ok && result.status === 404) return GONE_MESSAGE;
   return messageFor(result);

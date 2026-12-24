@@ -4,7 +4,6 @@ import {
   Get,
   HttpCode,
   Param,
-  ParseIntPipe,
   ParseUUIDPipe,
   Post,
   Req,
@@ -17,6 +16,7 @@ import { Public } from '@nestjs/authentication';
 import { Throttle, minutes } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { clientIp } from '../common/client-ip.js';
+import { VersionNoPipe } from '../common/version-no.pipe.js';
 import type { Env } from '../config/env.js';
 import {
   DeclineChangeDto,
@@ -114,7 +114,7 @@ export class PublicLinksController {
   @HttpCode(200)
   acceptChange(
     @Param('token') token: string,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
     @Req() req: Request,
   ) {
     return this.links.decideChange(
@@ -130,7 +130,7 @@ export class PublicLinksController {
   @HttpCode(200)
   declineChange(
     @Param('token') token: string,
-    @Param('changeNo', ParseIntPipe) changeNo: number,
+    @Param('changeNo', VersionNoPipe) changeNo: number,
     @Body() body: DeclineChangeDto,
     @Req() req: Request,
   ) {

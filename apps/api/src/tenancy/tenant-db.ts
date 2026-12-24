@@ -134,8 +134,7 @@ function pickModels<T extends Record<ScopedModel, unknown>>(
  */
 @Injectable()
 export class TenantDb {
-  /** The raw transaction behind each narrowed one, for the few named raw queries below. */
-  /** Each narrowed transaction maps to its raw one and the tenant it is scoped to. */
+  /** Each narrowed transaction's raw one and its tenant, for the few named raw queries below. */
   private readonly rawTx = new WeakMap<
     object,
     { raw: ExtendedTx; tenantId: string }
