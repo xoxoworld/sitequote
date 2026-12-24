@@ -65,6 +65,6 @@ function sendTo(page: string, request: NextRequest) {
 
 export const config = {
   // Everything except the sign-in page, the pages a sleeping server leads to, the health page,
-  // customer links and Next's own files.
-  matcher: ["/((?!login|wake|demo/|status|q/|_next/|favicon.ico).*)"],
+  // customer links, the share image (link previews have no session) and Next's own files.
+  matcher: ["/((?!login|wake|demo/|status|q/|_next/|favicon.ico|opengraph-image.png).*)"],
 };
