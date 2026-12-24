@@ -255,6 +255,25 @@ describe('customer decisions on a contract change', () => {
     await accept(q).expect(409);
   });
 
+  it('a change or version number past int4 is 404, not a server error', async () => {
+    const q = await acceptedQuote(server);
+    const big = '9999999999';
+    for (const action of ['accept', 'decline'])
+      await request(server)
+        .post(link(q, `/changes/${big}/${action}`))
+        .send({})
+        .expect(404);
+    const auth = bearer(q.manager.accessToken);
+    await request(server)
+      .post(`${base(q)}/${big}/submit`)
+      .set(auth)
+      .expect(404);
+    await request(server)
+      .get(`/v1/quotes/${q.quoteId}/versions/${big}/changes`)
+      .set(auth)
+      .expect(404);
+  });
+
   it('a link to a version that is not accepted has no contract', async () => {
     const q = await sentQuote(server);
     expect(
